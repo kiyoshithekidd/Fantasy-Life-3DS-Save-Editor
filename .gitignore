@@ -20,6 +20,8 @@ saves/
 
 # 3DS homebrew / devkitARM build artifacts
 build/
+build_log.txt
+romfs/gfx/
 *.3dsx
 *.cia
 *.elf
