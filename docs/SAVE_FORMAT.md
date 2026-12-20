@@ -80,7 +80,7 @@ Verified against all 12 `.fsd` files (active and empty slots) with 100% match.
 - **Experience (`0x1FCC4`):** Safe cap `9,999,999` (`u32 LE`); gaining 1 EXP in-game triggers level-ups and stat point awards cleanly without touching `Level` (`0x1FCBC`).
 - **Life Stars (`0x1FC58 + id * 4`):** Low 24-bit unsigned integer, safe cap `999,999`; **strictly restricted to started Lives (`rank > 0`)**, preserving the high `u8` rank byte untouched.
 - **Character Name (`0x1FCAC`):** UTF-16LE, max 7 printable ASCII chars + null terminator (`16` bytes total, never touching `OFF_LEVEL` at `0x1FCBC`).
-- **Gender (`0x1FAB7`):** `u8` (`1 = Male`, `2 = Female`).
+- **Gender (`0x1FAB7`):** `u8` (`1 = Male`, `2 = Female`) — **Read-Only in v1.0.0** (flipping gender without updating outfit/appearance mesh causes missing torso on load; deferred to v1.x+).
 - **Pet 1 / Pet 2 Names (`0x2FFEE` / `0x30000`):** UTF-16LE, max 8 printable ASCII chars + null terminator (`18` bytes each); **strictly restricted to already-adopted pets**.
 
 ### Post-v1 Research Backlog

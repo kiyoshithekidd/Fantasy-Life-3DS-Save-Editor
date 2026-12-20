@@ -113,9 +113,8 @@ static std::vector<SlotRowEntry> buildSlotSummaryEntries(const FantasyLifeSlotSu
          slot.name[0] ? slot.name : "(Empty)", ICON_SLOT, Theme::colHeader(),
          EDIT_CHAR_NAME, 0, 0, (u32)FL_MAX_CHAR_NAME_LEN);
 
-    push(editable ? "Gender [Toggle]" : "Gender",
-         flGetGenderName(slot.gender), ICON_SLOT, Theme::colHeader(),
-         EDIT_GENDER, 0, slot.gender, 2u);
+    push("Gender (Read-Only)",
+         flGetGenderName(slot.gender), ICON_SLOT, Theme::colTextMuted());
 
     if (slot.pet1Name[0]) {
         push(editable ? "Pet 1 Name [Edit]" : "Pet 1 Name",
