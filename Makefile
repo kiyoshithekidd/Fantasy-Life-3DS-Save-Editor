@@ -18,7 +18,7 @@ ifeq ($(filter-out test clean,$(if $(MAKECMDGOALS),$(MAKECMDGOALS),all)),)
 .PHONY: test clean
 
 test:
-	$(HOST_CXX) $(HOST_CXXFLAGS) tests/test_fantasy_life_save.cpp source/fantasy_life_save.cpp source/fantasy_life_tables.cpp source/save_backend.cpp source/ui_shell.cpp -o tests/test_runner
+	$(HOST_CXX) $(HOST_CXXFLAGS) tests/test_fantasy_life_save.cpp source/fantasy_life_save.cpp source/fantasy_life_tables.cpp source/save_backend.cpp source/sha256.cpp source/backup_manager.cpp source/ui_shell.cpp -o tests/test_runner
 	./tests/test_runner
 
 clean:
@@ -32,7 +32,7 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>dev
 endif
 
 APP_TITLE	:=	Fantasy Life Save Editor
-APP_DESCRIPTION	:=	On-device 3DS save editor (M1 Read-Only)
+APP_DESCRIPTION	:=	On-device 3DS save editor (M2 Backup & Restore)
 APP_AUTHOR	:=	KiyoshiTheKidd
 ICON		:=	icon.png
 
@@ -134,10 +134,10 @@ clean:
 	@rm -fr $(BUILD) $(GFXBUILD) $(TARGET).3dsx $(TARGET).cia $(OUTPUT).smdh $(TARGET).elf tests/test_runner tests/test_runner.exe
 
 test:
-	$(HOST_CXX) $(HOST_CXXFLAGS) tests/test_fantasy_life_save.cpp source/fantasy_life_save.cpp source/fantasy_life_tables.cpp source/save_backend.cpp source/ui_shell.cpp -o tests/test_runner
+	$(HOST_CXX) $(HOST_CXXFLAGS) tests/test_fantasy_life_save.cpp source/fantasy_life_save.cpp source/fantasy_life_tables.cpp source/save_backend.cpp source/sha256.cpp source/backup_manager.cpp source/ui_shell.cpp -o tests/test_runner
 	./tests/test_runner
 
-$(GFXBUILD)/%.t3x	$(BUILD)/%.h	:	%.t3s
+$(GFXBUILD)/%.t3x	$(BUILD)/%.h	:	$(GRAPHICS)/%.t3s
 	@echo $(notdir $<)
 	@tex3ds -i $< -H $(BUILD)/$*.h -d $(DEPSDIR)/$*.d -o $(GFXBUILD)/$*.t3x
 

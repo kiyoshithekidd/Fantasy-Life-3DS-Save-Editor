@@ -1,9 +1,19 @@
 #include "save_backend.h"
 
+#include "sha256.h"
+
 #include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+
+#ifdef _WIN32
+#include <direct.h>
+#define FL_MKDIR(p) _mkdir(p)
+#else
+#define FL_MKDIR(p) mkdir((p), 0777)
+#endif
 
 static bool isDirectoryPath(const std::string& path) {
     struct stat st;
@@ -279,5 +289,185 @@ bool loadRawExtDataSet(const SaveSourceInfo& src, RawExtDataSet& outRaw) {
     }
 #endif
     snprintf(outRaw.errorMessage, sizeof(outRaw.errorMessage), "Unsupported save source.");
+    return false;
+}
+
+bool ensureDirTree(const std::string& dirPath) {
+    if (dirPath.empty()) return false;
+    if (isDirectoryPath(dirPath)) return true;
+
+    std::string normalized = dirPath;
+    for (size_t i = 0; i < normalized.size(); i++) {
+        if (normalized[i] == '\\') normalized[i] = '/';
+    }
+    while (normalized.size() > 1 && normalized.back() == '/') {
+        normalized.pop_back();
+    }
+
+    size_t pos = 0;
+    size_t colon = normalized.find(':');
+    if (colon != std::string::npos) {
+        pos = colon + 1;
+        if (pos < normalized.size() && normalized[pos] == '/') pos++;
+    } else if (!normalized.empty() && normalized[0] == '/') {
+        pos = 1;
+    }
+
+    while (pos <= normalized.size()) {
+        size_t slash = normalized.find('/', pos);
+        std::string sub = (slash == std::string::npos) ? normalized : normalized.substr(0, slash);
+        if (!sub.empty() && !isDirectoryPath(sub)) {
+            if (FL_MKDIR(sub.c_str()) != 0 && errno != EEXIST) {
+                if (!isDirectoryPath(sub)) return false;
+            }
+        }
+        if (slash == std::string::npos) break;
+        pos = slash + 1;
+    }
+
+    return isDirectoryPath(normalized);
+}
+
+bool writeWholeFileAndVerifySha256(const std::string& path,
+                                   const std::vector<u8>& data,
+                                   const char expectedHex[65]) {
+    std::string tmpPath = path + ".tmp";
+    FILE* f = fopen(tmpPath.c_str(), "wb");
+    if (!f) return false;
+
+    if (!data.empty()) {
+        size_t wr = fwrite(data.data(), 1, data.size(), f);
+        if (wr != data.size()) {
+            fclose(f);
+            remove(tmpPath.c_str());
+            return false;
+        }
+    }
+    bool flushOk = (fflush(f) == 0);
+    fclose(f);
+    if (!flushOk) {
+        remove(tmpPath.c_str());
+        return false;
+    }
+
+    std::vector<u8> readBack;
+    if (!readWholeFileStdio(tmpPath, readBack) || readBack.size() != data.size()) {
+        remove(tmpPath.c_str());
+        return false;
+    }
+
+    char actualHex[65];
+    sha256Hex(readBack.data(), readBack.size(), actualHex);
+    if (!sha256HexEqual(actualHex, expectedHex)) {
+        remove(tmpPath.c_str());
+        return false;
+    }
+
+    remove(path.c_str());
+    if (rename(tmpPath.c_str(), path.c_str()) != 0) {
+        remove(tmpPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool writeRawExtDataSet(const SaveSourceInfo& target,
+                        const RawExtDataSet& newRaw,
+                        const char expectedSha256[FL_FILE_COUNT][65],
+                        std::string& outError) {
+    for (int i = 0; i < FL_FILE_COUNT; i++) {
+        if (!newRaw.present[i] || newRaw.files[i].size() != FL_FSD_FILE_SIZE) {
+            outError = std::string("Refusing write: missing or invalid ") + FL_EXTDATA_FILES[i];
+            return false;
+        }
+    }
+
+    if (target.type == SOURCE_CHECKPOINT_FOLDER || target.type == SOURCE_TEST_FOLDER) {
+        if (!ensureDirTree(target.dirPath)) {
+            outError = "Target folder could not be created.";
+            return false;
+        }
+        for (int i = 0; i < FL_FILE_COUNT; i++) {
+            std::string full = std::string(target.dirPath) + "/" + FL_EXTDATA_FILES[i];
+            if (!writeWholeFileAndVerifySha256(full, newRaw.files[i], expectedSha256[i])) {
+                outError = std::string("Write/verify failed for ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+        }
+        outError.clear();
+        return true;
+    }
+
+#ifndef HOST_TEST
+    if (target.type == SOURCE_EXTDATA_LIVE) {
+        SafeExtDataArchive arch(target.extdataId);
+        if (!arch.isOpen()) {
+            outError = "Could not open live ExtData archive for writing.";
+            return false;
+        }
+
+        for (int i = 0; i < FL_FILE_COUNT; i++) {
+            char relPath[64];
+            snprintf(relPath, sizeof(relPath), "/%s", FL_EXTDATA_FILES[i]);
+            FS_Path fsRel = fsMakePath(PATH_ASCII, relPath);
+
+            Handle fh = 0;
+            Result res = FSUSER_OpenFile(&fh, arch.get(), fsRel, FS_OPEN_WRITE, 0);
+            if (R_FAILED(res)) {
+                // File might not exist yet; create it with exact ExtData file size
+                FSUSER_CreateFile(arch.get(), fsRel, 0, (u64)newRaw.files[i].size());
+                res = FSUSER_OpenFile(&fh, arch.get(), fsRel, FS_OPEN_WRITE, 0);
+            }
+            if (R_FAILED(res)) {
+                outError = std::string("Could not open ExtData file for write: ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+
+            u64 curSize = 0;
+            if (R_SUCCEEDED(FSFILE_GetSize(fh, &curSize)) && curSize != (u64)newRaw.files[i].size()) {
+                FSFILE_SetSize(fh, (u64)newRaw.files[i].size());
+            }
+
+            u32 bytesWritten = 0;
+            res = FSFILE_Write(fh, &bytesWritten, 0,
+                               newRaw.files[i].data(), (u32)newRaw.files[i].size(),
+                               FS_WRITE_FLUSH);
+            FSFILE_Close(fh);
+
+            if (R_FAILED(res) || bytesWritten != (u32)newRaw.files[i].size()) {
+                outError = std::string("ExtData write failed for ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+
+            // Read-back SHA-256 verification
+            Handle rh = 0;
+            res = FSUSER_OpenFile(&rh, arch.get(), fsRel, FS_OPEN_READ, 0);
+            if (R_FAILED(res)) {
+                outError = std::string("Read-back open failed for ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+            std::vector<u8> verifyBuf(newRaw.files[i].size());
+            u32 bytesRead = 0;
+            res = FSFILE_Read(rh, &bytesRead, 0, verifyBuf.data(), (u32)verifyBuf.size());
+            FSFILE_Close(rh);
+
+            if (R_FAILED(res) || bytesRead != (u32)verifyBuf.size()) {
+                outError = std::string("Read-back failed for ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+            char actualHex[65];
+            sha256Hex(verifyBuf.data(), verifyBuf.size(), actualHex);
+            if (!sha256HexEqual(actualHex, expectedSha256[i])) {
+                outError = std::string("ExtData SHA-256 verify mismatch: ") + FL_EXTDATA_FILES[i];
+                return false;
+            }
+        }
+
+        outError.clear();
+        return true;
+    }
+#endif
+
+    outError = "Unsupported write target.";
     return false;
 }

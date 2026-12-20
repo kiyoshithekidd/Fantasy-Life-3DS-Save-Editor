@@ -1,0 +1,16 @@
+--atlas -f rgba8888 -z auto
+bg/top_bg.png
+bg/bottom_bg.png
+ui/banner_emblem.png
+ui/cursor_pointer.png
+ui/alert_shield.png
+icons/icon_dosh.png
+icons/icon_exp.png
+icons/icon_stars.png
+icons/icon_life.png
+icons/icon_backup.png
+icons/icon_restore.png
+icons/icon_files.png
+icons/icon_slot.png
+icons/icon_ok.png
+icons/icon_alert.png

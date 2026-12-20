@@ -1,5 +1,9 @@
 #include "ui_shell.h"
 
+#ifndef HOST_TEST
+#include "sprites.h"
+#endif
+
 #include <stdio.h>
 #include <string.h>
 
@@ -39,6 +43,28 @@ void adjustListNav(u32 kDown, int totalItems, int& cursorIndex, int& scrollOffse
 
 #ifndef HOST_TEST
 
+static int iconIdToSpriteIdx(UIIconId id) {
+    switch (id) {
+        case ICON_DOSH:    return sprites_icon_dosh_idx;
+        case ICON_EXP:     return sprites_icon_exp_idx;
+        case ICON_STARS:   return sprites_icon_stars_idx;
+        case ICON_LIFE:    return sprites_icon_life_idx;
+        case ICON_BACKUP:  return sprites_icon_backup_idx;
+        case ICON_RESTORE: return sprites_icon_restore_idx;
+        case ICON_FILES:   return sprites_icon_files_idx;
+        case ICON_SLOT:    return sprites_icon_slot_idx;
+        case ICON_OK:      return sprites_icon_ok_idx;
+        case ICON_ALERT:   return sprites_icon_alert_idx;
+        default:           return -1;
+    }
+}
+
+static void drawSpriteAt(UIShellContext& ctx, int spriteIdx, float x, float y, float z) {
+    if (!ctx.spriteSheet || spriteIdx < 0) return;
+    C2D_Image img = C2D_SpriteSheetGetImage(ctx.spriteSheet, (size_t)spriteIdx);
+    C2D_DrawImageAt(img, x, y, z, nullptr, 1.0f, 1.0f);
+}
+
 void initServices(UIShellContext& ctx) {
     gfxInitDefault();
     C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
@@ -49,10 +75,18 @@ void initServices(UIShellContext& ctx) {
     ctx.bottomTarget = C2D_CreateScreenTarget(GFX_BOTTOM, GFX_LEFT);
     ctx.topBuf       = C2D_TextBufNew(4096);
     ctx.bottomBuf    = C2D_TextBufNew(2048);
+    ctx.spriteSheet  = nullptr;
     ctx.romfsMounted = R_SUCCEEDED(romfsInit());
+    if (ctx.romfsMounted) {
+        ctx.spriteSheet = C2D_SpriteSheetLoad("romfs:/gfx/sprites.t3x");
+    }
 }
 
 void exitServices(UIShellContext& ctx) {
+    if (ctx.spriteSheet) {
+        C2D_SpriteSheetFree(ctx.spriteSheet);
+        ctx.spriteSheet = nullptr;
+    }
     if (ctx.romfsMounted) {
         romfsExit();
         ctx.romfsMounted = false;
@@ -67,6 +101,17 @@ void exitServices(UIShellContext& ctx) {
 void drawPanel(float x, float y, float w, float h, float z, u32 fillColor, u32 borderColor) {
     C2D_DrawRectSolid(x, y, z, w, h, borderColor);
     C2D_DrawRectSolid(x + 2.0f, y + 2.0f, z, w - 4.0f, h - 4.0f, fillColor);
+}
+
+void drawStorybookCard(float x, float y, float w, float h, float z, u32 fillColor, u32 borderColor) {
+    // Soft drop shadow
+    C2D_DrawRectSolid(x + 3.0f, y + 3.0f, z, w, h, Theme::colCardShadow());
+    // Wood-brown outer frame
+    C2D_DrawRectSolid(x, y, z, w, h, borderColor);
+    // Warm gold inner trim
+    C2D_DrawRectSolid(x + 2.0f, y + 2.0f, z, w - 4.0f, h - 4.0f, Theme::colGold());
+    // Parchment interior
+    C2D_DrawRectSolid(x + 3.5f, y + 3.5f, z, w - 7.0f, h - 7.0f, fillColor);
 }
 
 void drawTextShadowed(C2D_TextBuf buf, const char* str, float x, float y,
@@ -99,32 +144,43 @@ void drawBadge(C2D_TextBuf buf, float x, float y, float w, float h,
     C2D_TextParse(&txt, buf, label);
     C2D_TextOptimize(&txt);
     float tw = 0.0f, th = 0.0f;
-    C2D_TextGetDimensions(&txt, 0.42f, 0.42f, &tw, &th);
+    C2D_TextGetDimensions(&txt, 0.40f, 0.40f, &tw, &th);
     float tx = x + (w - tw) * 0.5f;
     float ty = y + (h - th) * 0.5f;
-    C2D_DrawText(&txt, C2D_WithColor, tx, ty, 0.5f, 0.42f, 0.42f, textColor);
+    C2D_DrawText(&txt, C2D_WithColor, tx, ty, 0.5f, 0.40f, 0.40f, textColor);
 }
 
-static void drawTopHeader(UIShellContext& ctx,
-                          const char* headerTitle,
-                          const char* regionBadge,
-                          const char* sourceBadge,
-                          bool readOnlyBadge) {
-    // Reveria sky + meadow bottom strip
-    C2D_DrawRectSolid(0.0f, 0.0f, 0.1f, 400.0f, 240.0f, Theme::colBgTop());
-    C2D_DrawRectSolid(0.0f, 224.0f, 0.12f, 400.0f, 16.0f, Theme::colMeadow());
+static void drawTopBackdropAndHeader(UIShellContext& ctx,
+                                     const char* headerTitle,
+                                     const char* regionBadge,
+                                     const char* sourceBadge,
+                                     const char* modeBadge) {
+    // Full-screen Reveria scenic art backdrop (falls back to flat sky if sheet unavailable)
+    if (ctx.spriteSheet) {
+        drawSpriteAt(ctx, sprites_top_bg_idx, 0.0f, 0.0f, 0.1f);
+    } else {
+        C2D_DrawRectSolid(0.0f, 0.0f, 0.1f, 400.0f, 240.0f, Theme::colBgTop());
+        C2D_DrawRectSolid(0.0f, 224.0f, 0.12f, 400.0f, 16.0f, Theme::colMeadow());
+    }
 
-    // Header bar + crescent gold trim
+    // Translucent storybook header bar + crescent gold trim
     C2D_DrawRectSolid(0.0f, 0.0f, 0.2f, 400.0f, 32.0f, Theme::colHeader());
-    C2D_DrawRectSolid(0.0f, 32.0f, 0.22f, 400.0f, 3.0f, Theme::colGold());
+    C2D_DrawRectSolid(0.0f, 31.0f, 0.22f, 400.0f, 2.0f, Theme::colGold());
+    C2D_DrawRectSolid(0.0f, 33.0f, 0.22f, 400.0f, 1.5f, Theme::colCardBorder());
 
-    drawTextShadowed(ctx.topBuf, headerTitle, 10.0f, 7.0f, 0.56f, 0.56f,
+    float titleX = 10.0f;
+    if (ctx.spriteSheet) {
+        drawSpriteAt(ctx, sprites_banner_emblem_idx, 7.0f, 4.0f, 0.35f);
+        titleX = 35.0f;
+    }
+
+    drawTextShadowed(ctx.topBuf, headerTitle, titleX, 7.0f, 0.54f, 0.54f,
                      Theme::colTextLight(), Theme::colShadowDk());
 
     float rx = 394.0f;
-    if (readOnlyBadge) {
+    if (modeBadge && modeBadge[0]) {
         rx -= 68.0f;
-        drawBadge(ctx.topBuf, rx, 6.0f, 66.0f, 20.0f, "READ-ONLY",
+        drawBadge(ctx.topBuf, rx, 6.0f, 66.0f, 20.0f, modeBadge,
                   Theme::colBadgeRo(), Theme::colGold(), Theme::colTextLight());
         rx -= 4.0f;
     }
@@ -145,7 +201,7 @@ void drawTopListFrame(UIShellContext& ctx,
                       const char* headerTitle,
                       const char* regionBadge,
                       const char* sourceBadge,
-                      bool readOnlyBadge,
+                      const char* modeBadge,
                       const std::vector<UIRow>& rows,
                       int cursorIndex,
                       int scrollOffset) {
@@ -153,10 +209,10 @@ void drawTopListFrame(UIShellContext& ctx,
     C2D_SceneBegin(ctx.topTarget);
     C2D_TextBufClear(ctx.topBuf);
 
-    drawTopHeader(ctx, headerTitle, regionBadge, sourceBadge, readOnlyBadge);
+    drawTopBackdropAndHeader(ctx, headerTitle, regionBadge, sourceBadge, modeBadge);
 
-    // Main parchment card
-    drawPanel(10.0f, 42.0f, 380.0f, 188.0f, 0.25f, Theme::colCard(), Theme::colCardBorder());
+    // Main storybook parchment card
+    drawStorybookCard(10.0f, 40.0f, 380.0f, 188.0f, 0.25f, Theme::colCard(), Theme::colCardBorder());
 
     int total = (int)rows.size();
     int visible = (total - scrollOffset < MAX_VISIBLE_ROWS) ? (total - scrollOffset) : MAX_VISIBLE_ROWS;
@@ -164,17 +220,30 @@ void drawTopListFrame(UIShellContext& ctx,
 
     for (int i = 0; i < visible; i++) {
         int idx = scrollOffset + i;
-        float ry = 48.0f + (float)i * 22.0f;
+        float ry = 46.0f + (float)i * 22.0f;
         bool sel = (idx == cursorIndex);
         if (sel) {
-            C2D_DrawRectSolid(14.0f, ry, 0.3f, 372.0f, 20.0f, Theme::colRowSel());
-            C2D_DrawRectSolid(14.0f, ry, 0.32f, 4.0f, 20.0f, Theme::colGold());
+            C2D_DrawRectSolid(15.0f, ry, 0.30f, 370.0f, 20.0f, Theme::colGold());
+            C2D_DrawRectSolid(16.0f, ry + 1.0f, 0.31f, 368.0f, 18.0f, Theme::colRowSel());
+            if (ctx.spriteSheet) {
+                drawSpriteAt(ctx, sprites_cursor_pointer_idx, 18.0f, ry + 2.0f, 0.42f);
+            } else {
+                C2D_DrawRectSolid(16.0f, ry, 0.32f, 4.0f, 20.0f, Theme::colGold());
+            }
         }
-        drawTextShadowed(ctx.topBuf, rows[idx].label, 24.0f, ry + 3.0f, 0.46f, 0.46f,
+
+        float labelX = 36.0f;
+        int spIdx = iconIdToSpriteIdx(rows[idx].icon);
+        if (ctx.spriteSheet && spIdx >= 0) {
+            drawSpriteAt(ctx, spIdx, 36.0f, ry + 2.0f, 0.42f);
+            labelX = 56.0f;
+        }
+
+        drawTextShadowed(ctx.topBuf, rows[idx].label, labelX, ry + 3.0f, 0.45f, 0.45f,
                          Theme::colTextDark(), Theme::colShadowLt());
         if (rows[idx].value[0]) {
             u32 vcol = rows[idx].valueColor ? rows[idx].valueColor : Theme::colTextDark();
-            drawTextRight(ctx.topBuf, rows[idx].value, 380.0f, ry + 3.0f, 0.46f, 0.46f,
+            drawTextRight(ctx.topBuf, rows[idx].value, 379.0f, ry + 3.0f, 0.45f, 0.45f,
                           vcol, Theme::colShadowLt());
         }
     }
@@ -182,8 +251,52 @@ void drawTopListFrame(UIShellContext& ctx,
     if (total > MAX_VISIBLE_ROWS) {
         char scBuf[24];
         snprintf(scBuf, sizeof(scBuf), "%d / %d", cursorIndex + 1, total);
-        drawTextRight(ctx.topBuf, scBuf, 386.0f, 226.0f, 0.40f, 0.40f,
-                      Theme::colTextLight(), Theme::colShadowDk());
+        drawBadge(ctx.topBuf, 336.0f, 224.0f, 54.0f, 15.0f, scBuf,
+                  Theme::colHeader(), Theme::colGold(), Theme::colTextLight());
+    }
+}
+
+void drawTopDetailCardFrame(UIShellContext& ctx,
+                            const char* headerTitle,
+                            const char* regionBadge,
+                            const char* sourceBadge,
+                            const char* modeBadge,
+                            const char* cardTitle,
+                            const char* subtitleText,
+                            const char* bodyText,
+                            bool warningStyle) {
+    C2D_TargetClear(ctx.topTarget, Theme::colBgTop());
+    C2D_SceneBegin(ctx.topTarget);
+    C2D_TextBufClear(ctx.topBuf);
+
+    drawTopBackdropAndHeader(ctx, headerTitle, regionBadge, sourceBadge, modeBadge);
+
+    u32 fill = warningStyle ? Theme::colErrorBg() : Theme::colCard();
+    u32 border = warningStyle ? Theme::colCrimson() : Theme::colCardBorder();
+    drawStorybookCard(14.0f, 46.0f, 372.0f, 178.0f, 0.25f, fill, border);
+
+    float titleX = 28.0f;
+    if (ctx.spriteSheet) {
+        int spIdx = warningStyle ? sprites_alert_shield_idx : sprites_icon_backup_idx;
+        drawSpriteAt(ctx, spIdx, 26.0f, 56.0f, 0.42f);
+        titleX = warningStyle ? 56.0f : 48.0f;
+    }
+
+    drawTextShadowed(ctx.topBuf, cardTitle ? cardTitle : "", titleX, 58.0f, 0.54f, 0.54f,
+                     warningStyle ? Theme::colCrimson() : Theme::colTextDark(),
+                     Theme::colShadowLt());
+
+    if (subtitleText && subtitleText[0]) {
+        drawTextShadowed(ctx.topBuf, subtitleText, 28.0f, 84.0f, 0.43f, 0.43f,
+                         Theme::colTextMuted(), Theme::colShadowLt());
+    }
+
+    if (bodyText && bodyText[0]) {
+        C2D_Text txt;
+        C2D_TextParse(&txt, ctx.topBuf, bodyText);
+        C2D_TextOptimize(&txt);
+        C2D_DrawText(&txt, C2D_WithColor | C2D_WordWrap, 28.0f, 108.0f, 0.5f,
+                     0.45f, 0.45f, Theme::colTextDark(), 344.0f);
     }
 }
 
@@ -191,26 +304,8 @@ void drawTopRefusalFrame(UIShellContext& ctx,
                          const char* headerTitle,
                          const char* sourceText,
                          const char* reasonText) {
-    C2D_TargetClear(ctx.topTarget, Theme::colBgTop());
-    C2D_SceneBegin(ctx.topTarget);
-    C2D_TextBufClear(ctx.topBuf);
-
-    drawTopHeader(ctx, headerTitle, "SAFE", "BLOCKED", true);
-    drawPanel(14.0f, 48.0f, 372.0f, 174.0f, 0.25f, Theme::colErrorBg(), Theme::colCrimson());
-
-    drawTextShadowed(ctx.topBuf, "Save Not Loaded", 26.0f, 58.0f, 0.56f, 0.56f,
-                     Theme::colCrimson(), Theme::colShadowLt());
-    if (sourceText && sourceText[0]) {
-        drawTextShadowed(ctx.topBuf, sourceText, 26.0f, 84.0f, 0.44f, 0.44f,
-                         Theme::colTextMuted(), Theme::colShadowLt());
-    }
-    if (reasonText && reasonText[0]) {
-        C2D_Text txt;
-        C2D_TextParse(&txt, ctx.topBuf, reasonText);
-        C2D_TextOptimize(&txt);
-        C2D_DrawText(&txt, C2D_WithColor | C2D_WordWrap, 26.0f, 110.0f, 0.5f,
-                     0.46f, 0.46f, Theme::colTextDark(), 346.0f);
-    }
+    drawTopDetailCardFrame(ctx, headerTitle, "SAFE", "BLOCKED", "READ-ONLY",
+                           "Save Not Loaded", sourceText, reasonText, true);
 }
 
 void drawBottomFrame(UIShellContext& ctx,
@@ -223,41 +318,49 @@ void drawBottomFrame(UIShellContext& ctx,
     C2D_SceneBegin(ctx.bottomTarget);
     C2D_TextBufClear(ctx.bottomBuf);
 
-    // Subtle honey-gold header bar
+    // Quilted honey-gold diamond-checker backdrop
+    if (ctx.spriteSheet) {
+        drawSpriteAt(ctx, sprites_bottom_bg_idx, 0.0f, 0.0f, 0.1f);
+    }
+
+    // Storybook header bar
     C2D_DrawRectSolid(0.0f, 0.0f, 0.2f, 320.0f, 28.0f, Theme::colHeader());
-    C2D_DrawRectSolid(0.0f, 28.0f, 0.22f, 320.0f, 3.0f, Theme::colGold());
+    C2D_DrawRectSolid(0.0f, 27.0f, 0.22f, 320.0f, 2.0f, Theme::colGold());
+    C2D_DrawRectSolid(0.0f, 29.0f, 0.22f, 320.0f, 1.5f, Theme::colCardBorder());
     drawTextShadowed(ctx.bottomBuf, statusTitle ? statusTitle : "Fantasy Life Save Editor",
-                     10.0f, 6.0f, 0.50f, 0.50f, Theme::colTextLight(), Theme::colShadowDk());
+                     10.0f, 6.0f, 0.48f, 0.48f, Theme::colTextLight(), Theme::colShadowDk());
 
     // Info parchment card
-    drawPanel(10.0f, 38.0f, 300.0f, 134.0f, 0.25f, Theme::colCard(), Theme::colCardBorder());
+    drawStorybookCard(10.0f, 38.0f, 300.0f, 134.0f, 0.25f, Theme::colCard(), Theme::colCardBorder());
 
     if (hintText && hintText[0]) {
         C2D_Text txt;
         C2D_TextParse(&txt, ctx.bottomBuf, hintText);
         C2D_TextOptimize(&txt);
         C2D_DrawText(&txt, C2D_WithColor | C2D_WordWrap, 20.0f, 48.0f, 0.5f,
-                     0.46f, 0.46f, Theme::colTextDark(), 280.0f);
+                     0.45f, 0.45f, Theme::colTextDark(), 280.0f);
     }
 
     if (toastText && toastText[0]) {
         drawPanel(16.0f, 136.0f, 288.0f, 28.0f, 0.35f, Theme::colRowSel(), Theme::colGold());
-        drawTextShadowed(ctx.bottomBuf, toastText, 24.0f, 143.0f, 0.42f, 0.42f,
+        drawTextShadowed(ctx.bottomBuf, toastText, 24.0f, 143.0f, 0.41f, 0.41f,
                          Theme::colTextDark(), Theme::colShadowLt());
     }
 
     for (int i = 0; i < buttonCount; i++) {
         const TouchButton& b = buttons[i];
+        // Tactile storybook button with drop shadow + gold inner trim
+        C2D_DrawRectSolid(b.x + 2.0f, b.y + 2.0f, 0.32f, b.w, b.h, Theme::colCardShadow());
         drawPanel(b.x, b.y, b.w, b.h, 0.35f, b.bgColor, b.borderColor);
         C2D_Text txt;
         C2D_TextParse(&txt, ctx.bottomBuf, b.label);
         C2D_TextOptimize(&txt);
         float tw = 0.0f, th = 0.0f;
-        C2D_TextGetDimensions(&txt, 0.46f, 0.46f, &tw, &th);
+        C2D_TextGetDimensions(&txt, 0.45f, 0.45f, &tw, &th);
         C2D_DrawText(&txt, C2D_WithColor,
                      b.x + (b.w - tw) * 0.5f,
                      b.y + (b.h - th) * 0.5f,
-                     0.5f, 0.46f, 0.46f, b.textColor);
+                     0.5f, 0.45f, 0.45f, b.textColor);
     }
 }
 

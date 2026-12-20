@@ -25,3 +25,12 @@ void discoverSaveSources(std::vector<SaveSourceInfo>& outSources);
 
 bool loadRawExtDataFromDir(const char* dirPath, RawExtDataSet& outRaw);
 bool loadRawExtDataSet(const SaveSourceInfo& src, RawExtDataSet& outRaw);
+
+bool ensureDirTree(const std::string& dirPath);
+bool writeWholeFileAndVerifySha256(const std::string& path,
+                                   const std::vector<u8>& data,
+                                   const char expectedHex[65]);
+bool writeRawExtDataSet(const SaveSourceInfo& target,
+                        const RawExtDataSet& newRaw,
+                        const char expectedSha256[FL_FILE_COUNT][65],
+                        std::string& outError);

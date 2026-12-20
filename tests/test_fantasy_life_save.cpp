@@ -1,6 +1,8 @@
+#include "backup_manager.h"
 #include "fantasy_life_save.h"
 #include "fantasy_life_tables.h"
 #include "save_backend.h"
+#include "sha256.h"
 #include "ui_shell.h"
 
 #include <assert.h>
@@ -121,8 +123,77 @@ static void testRealLocalDumpsIfPresent() {
     printf("[PASS] testRealLocalDumpsIfPresent\n");
 }
 
+static void testBackupVerifyAndRestore() {
+    RawExtDataSet orig = makeSyntheticExtData();
+    FlStoragePaths paths = makeFlPaths("build/test_fl_storage");
+
+    SaveSourceInfo target;
+    target.type = SOURCE_TEST_FOLDER;
+    target.region = REGION_USA;
+    target.extdataId = FL_EXTDATA_ID_USA;
+    snprintf(target.label, sizeof(target.label), "Test Target");
+    snprintf(target.dirPath, sizeof(target.dirPath), "build/test_fl_target");
+
+    // 1. Create backup of original save
+    FlBackupRecord bkpRec;
+    std::string err;
+    assert(createFullExtDataBackup(paths, target, orig, "manual", bkpRec, err));
+    assert(bkpRec.complete);
+
+    // 2. Verify backup list & integrity
+    std::vector<FlBackupRecord> list;
+    listExtDataBackups(paths, REGION_USA, list);
+    assert(!list.empty());
+    RawExtDataSet verified;
+    assert(verifyBackupSet(bkpRec, verified, err));
+
+    // 3. Modify target save in place (Dosh = 1234) and write it to target dir
+    RawExtDataSet modified = orig;
+    assert(flSetSlotDosh(modified, 0, 1234u));
+    char modSha[FL_FILE_COUNT][65];
+    computeExtDataSha256(modified, modSha);
+    assert(writeRawExtDataSet(target, modified, modSha, err));
+
+    // 4. Restore original backup -> must create a pre-restore snapshot & restore Dosh = 9970687
+    FlOpResult rst = restoreFullExtDataBackup(paths, target, modified, bkpRec);
+    assert(rst.ok);
+
+    RawExtDataSet reloaded;
+    assert(loadRawExtDataFromDir(target.dirPath, reloaded));
+    FantasyLifeSaveSummary sum;
+    assert(flParseExtDataSet(reloaded, target, sum));
+    assert(sum.slots[0].dosh == 9970687u);
+
+    // 5. Ensure pre-restore snapshot was created and not deleted
+    listExtDataBackups(paths, REGION_USA, list);
+    bool foundPreRestore = false;
+    for (size_t i = 0; i < list.size(); i++) {
+        if (list[i].isPreRestore) foundPreRestore = true;
+    }
+    assert(foundPreRestore);
+
+    // 6. Corrupt 1 byte in backup -> verifyBackupSet must fail and restore must refuse
+    std::string f0 = bkpRec.fullPath + "/fl_ext0.fsd";
+    FILE* f = fopen(f0.c_str(), "r+b");
+    assert(f != nullptr);
+    assert(fseek(f, 0x1FCCC, SEEK_SET) == 0);
+    unsigned char ch = 0;
+    assert(fread(&ch, 1, 1, f) == 1);
+    ch ^= 0xFFu;
+    assert(fseek(f, 0x1FCCC, SEEK_SET) == 0);
+    assert(fwrite(&ch, 1, 1, f) == 1);
+    fclose(f);
+
+    assert(!verifyBackupSet(bkpRec, verified, err));
+    FlOpResult badRst = restoreFullExtDataBackup(paths, target, reloaded, bkpRec);
+    assert(!badRst.ok);
+
+    printf("[PASS] testBackupVerifyAndRestore\n");
+}
+
 int main() {
     testSyntheticRoundTripAndGuards();
+    testBackupVerifyAndRestore();
     testRealLocalDumpsIfPresent();
     printf("ALL FANTASY LIFE HOST TESTS PASSED.\n");
     return 0;
