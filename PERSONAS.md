@@ -2,7 +2,7 @@
 
 Who this editor is built for, in priority order. When a feature choice is unclear, the main persona wins.
 
-Status: planning only. Kiyoshi confirmed Dec 15, 2026 that he is the main persona and to keep this draft. No repo and no build yet.
+Status: active. Kiyoshi confirmed Dec 15, 2026 that he is the main persona and to keep this draft. Repo initialized Dec 20, 2026; no release yet.
 
 ## Main persona: The Builder-Player
 

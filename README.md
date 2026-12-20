@@ -4,11 +4,11 @@ On-device save editor for Fantasy Life on the Nintendo 3DS.
 
 ## Status
 
-Planning. No release yet, and the build has not started.
+Active development (M0: ExtData & save format research). No release yet.
 
-Fantasy Life on the 3DS has a save editor already, but it is a PC tool last updated in 2015. Editing means extracting the save, editing it on a computer, and importing it back. The goal here is the same on-device workflow as my [Tomodachi Life 3DS Save Editor](https://github.com/kiyoshithekidd/TomodachiLife_3DS_SaveEditior): edit your save on the 3DS itself, without the export shuffle.
+Fantasy Life on the 3DS has a save editor already, but it is a PC tool last updated in 2015. Editing means extracting the save, editing it on a computer, and importing it back. The goal here is the same on-device workflow as my [Tomodachi Life 3DS Save Editor](https://github.com/kiyoshithekidd/TomodachiLife_3DS_SaveEditor) and [Miitopia 3DS Save Editor](https://github.com/kiyoshithekidd/Miitopia-3DS-Save-Editor): edit your save on the 3DS itself, without the export shuffle.
 
-Sequencing note: my Miitopia 3DS save editor builds first. This project waits until that editor's shell and backup loop are proven, then inherits them.
+Development follows the milestones and issues tracked in this repo: verify the ExtData save format and checksums first, ship a read-only summary, prove full-set backup and restore, and only then enable safe v1 edits.
 
 This is for Fantasy Life on the 3DS only. Fantasy Life i is a different game and is not supported.
 

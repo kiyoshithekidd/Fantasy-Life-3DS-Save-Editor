@@ -1,0 +1,37 @@
+# Local 3DS ExtData, save dumps, and game content (never commit)
+00001132/
+00001131/
+000006D2/
+0x01132*/
+0x01131*/
+0x006D2*/
+content/
+dumps/
+saves/
+*.fsd
+*.app
+*.tmd
+*.cmd
+*.3ds
+*.cci
+*.cxi
+
+# 3DS homebrew / devkitARM build artifacts
+build/
+*.3dsx
+*.cia
+*.elf
+*.smdh
+*.o
+*.d
+*.map
+*.t3x
+
+# Python / analysis scratch
+__pycache__/
+*.pyc
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/

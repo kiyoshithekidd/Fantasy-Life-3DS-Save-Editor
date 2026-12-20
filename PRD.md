@@ -1,6 +1,6 @@
 # Fantasy Life 3DS Save Editor: v1 PRD
 
-Status: planning only. Kiyoshi kept this v1 scope as drafted on Dec 15, 2026, including identity edits as stretch. No repo, no build, no release yet.
+Status: active development (M0: ExtData & save format research). Kiyoshi kept this v1 scope as drafted on Dec 15, 2026, including identity edits as stretch. Repo, milestones, and issues initialized Dec 20, 2026; no release yet.
 Main persona: The Builder-Player (see PERSONAS.md). When a scope choice is unclear, his needs win.
 
 ## Problem
@@ -71,7 +71,7 @@ Name edits wait on verified text encoding and length limits. If any of these tur
 
 ## Reuse and references
 
-- The Tomodachi Life editor's on-device shell (rendering, input, file browsing, list and edit screens) is the starting point. Sequencing decided Dec 15, 2026: Miitopia builds first, Fantasy Life planning finishes now and its build waits until Miitopia's Antigravity assessment is back and its read-only summary is proven, so this editor inherits the proven shell and backup, write, and restore loop and only has to solve ExtData.
+- The Tomodachi Life and Miitopia editors' on-device shell (rendering, input, file browsing, list and edit screens, and backup/write/restore loop) is the starting point. With Miitopia's shell and safety loop proven, Fantasy Life development has started and focuses on solving ExtData cleanly.
 - mvmiranda's editor documents the field set players expect: character and pet names, experience, dosh, life stars, current Life, and gender. It is a packed PC executable from 2015, so treat it as a feature reference, not a code source, unless its license and source are verified. Structure facts can be learned from documented offsets and testing on the Builder-Player's own save.
 - The Tomodachi editor's corruption bug reports are the design input for the safety requirements above: mass edits, wrong-region saves, and edits landing on the wrong save are the known failure modes.
 
