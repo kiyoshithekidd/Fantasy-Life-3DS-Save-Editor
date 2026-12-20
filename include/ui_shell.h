@@ -109,6 +109,18 @@ void drawTopDetailCardFrame(UIShellContext& ctx,
                             const char* bodyText,
                             bool warningStyle);
 
+void drawTopValueEditorFrame(UIShellContext& ctx,
+                             const char* headerTitle,
+                             const char* regionBadge,
+                             const char* sourceBadge,
+                             UIIconId fieldIcon,
+                             const char* fieldTitle,
+                             const char* capSubtitle,
+                             const char* currentValStr,
+                             const char* newValStr,
+                             const char* stepStr,
+                             const char* noteText);
+
 void drawTopRefusalFrame(UIShellContext& ctx,
                          const char* headerTitle,
                          const char* sourceText,

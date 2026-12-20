@@ -17,11 +17,30 @@ enum MenuState {
     STATE_SOURCE_PICKER = 0,
     STATE_SLOT_PICKER,
     STATE_SLOT_SUMMARY,
+    STATE_EDIT_VALUE,
+    STATE_CONFIRM_EDIT,
     STATE_FILE_DETAILS,
     STATE_BACKUP_BROWSER,
     STATE_CONFIRM_BACKUP,
     STATE_CONFIRM_RESTORE,
     STATE_REFUSED
+};
+
+enum EditFieldType {
+    EDIT_NONE = 0,
+    EDIT_DOSH,
+    EDIT_EXP,
+    EDIT_LIFE_STARS
+};
+
+struct SlotRowEntry {
+    UIRow ui;
+    EditFieldType editType;
+    u32 lifeId;
+    u32 currentVal;
+    u32 maxVal;
+
+    SlotRowEntry() : editType(EDIT_NONE), lifeId(0), currentVal(0), maxVal(0) {}
 };
 
 static void formatPlayTime(u32 sec, char* out, size_t outSize) {
@@ -30,62 +49,92 @@ static void formatPlayTime(u32 sec, char* out, size_t outSize) {
     snprintf(out, outSize, "%03u:%02u", (unsigned)hrs, (unsigned)mins);
 }
 
-static std::vector<UIRow> buildSlotSummaryRows(const FantasyLifeSlotSummary& slot) {
-    std::vector<UIRow> rows;
-    auto push = [&](const char* lbl, const char* val, UIIconId icon, u32 col = 0) {
-        UIRow r;
-        snprintf(r.label, sizeof(r.label), "%.63s", lbl);
-        snprintf(r.value, sizeof(r.value), "%.47s", val);
-        r.icon = icon;
-        r.valueColor = col;
-        rows.push_back(r);
+static void formatWithCommas(u32 val, char* out, size_t outSize) {
+    char raw[16];
+    snprintf(raw, sizeof(raw), "%u", (unsigned)val);
+    size_t len = strlen(raw);
+    size_t pos = 0;
+    for (size_t i = 0; i < len && pos + 1 < outSize; i++) {
+        if (i > 0 && ((len - i) % 3 == 0) && pos + 2 < outSize) {
+            out[pos++] = ',';
+        }
+        out[pos++] = raw[i];
+    }
+    out[pos] = '\0';
+}
+
+static std::vector<SlotRowEntry> buildSlotSummaryEntries(const FantasyLifeSlotSummary& slot, bool editable) {
+    std::vector<SlotRowEntry> entries;
+    auto push = [&](const char* lbl, const char* val, UIIconId icon, u32 col,
+                    EditFieldType et = EDIT_NONE, u32 lid = 0, u32 cur = 0, u32 mx = 0) {
+        SlotRowEntry e;
+        snprintf(e.ui.label, sizeof(e.ui.label), "%.63s", lbl);
+        snprintf(e.ui.value, sizeof(e.ui.value), "%.47s", val);
+        e.ui.icon = icon;
+        e.ui.valueColor = col;
+        e.editType = editable ? et : EDIT_NONE;
+        e.lifeId = lid;
+        e.currentVal = cur;
+        e.maxVal = mx;
+        entries.push_back(e);
     };
 
+    char numBuf[32];
     char buf[48];
-    push("Character Name", slot.name[0] ? slot.name : "(Empty)", ICON_SLOT);
+
+    // Editable core grind-wall fields first for quick access
+    formatWithCommas(slot.dosh, numBuf, sizeof(numBuf));
+    snprintf(buf, sizeof(buf), "%s D", numBuf);
+    push(editable ? "Dosh [Edit]" : "Dosh", buf, ICON_DOSH, Theme::colOkGreen(),
+         EDIT_DOSH, 0, slot.dosh, FL_MAX_DOSH);
+
+    formatWithCommas(slot.exp, numBuf, sizeof(numBuf));
+    push(editable ? "Experience (EXP) [Edit]" : "Experience (EXP)", numBuf, ICON_EXP, Theme::colHeader(),
+         EDIT_EXP, 0, slot.exp, FL_MAX_EXP);
+
+    // Started Lives ONLY (strict v1 safety guard: rank > 0)
+    for (int i = 0; i < slot.startedLifeCount; i++) {
+        const LifeProgress& lp = slot.startedLives[i];
+        if (!lp.started) continue;
+        char lbl[48];
+        snprintf(lbl, sizeof(lbl), "%s Stars%s", flGetLifeName(lp.lifeId), editable ? " [Edit]" : "");
+        formatWithCommas(lp.stars, numBuf, sizeof(numBuf));
+        snprintf(buf, sizeof(buf), "%s (%s)", numBuf, flGetRankName(lp.rank));
+        push(lbl, buf, ICON_STARS, Theme::colHeader(),
+             EDIT_LIFE_STARS, lp.lifeId, lp.stars, FL_MAX_LIFE_STARS);
+    }
+
+    // Read-only character details
+    push("Character Name", slot.name[0] ? slot.name : "(Empty)", ICON_SLOT, 0);
     push("Current Life", flGetLifeName(slot.currentLifeId), ICON_LIFE, Theme::colHeader());
 
     snprintf(buf, sizeof(buf), "Lv.%u  (Pts: %u)", (unsigned)slot.level, (unsigned)slot.pointsRemaining);
-    push("Level & Points", buf, ICON_EXP);
+    push("Level & Points", buf, ICON_EXP, 0);
 
-    snprintf(buf, sizeof(buf), "%u", (unsigned)slot.exp);
-    push("Experience (EXP)", buf, ICON_EXP);
-
-    snprintf(buf, sizeof(buf), "%u Dosh", (unsigned)slot.dosh);
-    push("Dosh", buf, ICON_DOSH, Theme::colOkGreen());
-
-    snprintf(buf, sizeof(buf), "%u", (unsigned)slot.bliss);
-    push("Bliss (Read-Only)", buf, ICON_STARS);
+    formatWithCommas(slot.bliss, numBuf, sizeof(numBuf));
+    push("Bliss (Read-Only)", numBuf, ICON_STARS, Theme::colTextMuted());
 
     formatPlayTime(slot.playTimeSeconds, buf, sizeof(buf));
-    push("Play Time", buf, ICON_FILES);
+    push("Play Time", buf, ICON_FILES, 0);
 
     snprintf(buf, sizeof(buf), "%.0f / %.0f  (Bag %u)", slot.maxHp, slot.maxSp, (unsigned)slot.bagCapacity);
-    push("HP / SP & Bag", buf, ICON_LIFE);
+    push("HP / SP & Bag", buf, ICON_LIFE, 0);
 
-    push("Gender", flGetGenderName(slot.gender), ICON_SLOT);
+    push("Gender", flGetGenderName(slot.gender), ICON_SLOT, 0);
 
     if (slot.pet1Name[0] || slot.pet2Name[0]) {
         snprintf(buf, sizeof(buf), "%.20s%s%.20s",
                  slot.pet1Name[0] ? slot.pet1Name : "",
                  (slot.pet1Name[0] && slot.pet2Name[0]) ? ", " : "",
                  slot.pet2Name[0] ? slot.pet2Name : "");
-        push("Pets", buf, ICON_SLOT);
-    }
-
-    for (int i = 0; i < slot.startedLifeCount; i++) {
-        const LifeProgress& lp = slot.startedLives[i];
-        char lbl[48];
-        snprintf(lbl, sizeof(lbl), "Life: %s", flGetLifeName(lp.lifeId));
-        snprintf(buf, sizeof(buf), "%u Stars (%s)", (unsigned)lp.stars, flGetRankName(lp.rank));
-        push(lbl, buf, ICON_STARS, Theme::colHeader());
+        push("Pets", buf, ICON_SLOT, 0);
     }
 
     push("CRC-32 & Mirror",
          (slot.crcOk && slot.mirrorMatches) ? "Verified OK" : "Check Details",
          (slot.crcOk && slot.mirrorMatches) ? ICON_OK : ICON_ALERT,
          (slot.crcOk && slot.mirrorMatches) ? Theme::colOkGreen() : Theme::colCrimson());
-    return rows;
+    return entries;
 }
 
 int main(int argc, char** argv) {
@@ -108,6 +157,22 @@ int main(int argc, char** argv) {
     int selectedBackupIdx = 0;
     int cursorIndex = 0;
     int scrollOffset = 0;
+    int savedSummaryCursor = 0;
+    int savedSummaryScroll = 0;
+
+    // Session auto-backup state (first write per session creates a full 6-file backup)
+    bool sessionBackedUp = false;
+    std::string sessionBackupDir;
+
+    // Active numeric edit state
+    EditFieldType editType = EDIT_NONE;
+    u32 editLifeId = 0;
+    u32 editOriginalVal = 0;
+    u32 editDraftVal = 0;
+    u32 editMaxVal = 0;
+    int editStepIdx = 2; // index into step table
+    static const u32 kStepsLarge[5] = { 100u, 1000u, 10000u, 100000u, 1000000u };
+    static const u32 kStepsStars[5] = { 10u,  100u,  1000u,  10000u,  100000u };
 
     RawExtDataSet activeRaw;
     FantasyLifeSaveSummary summary;
@@ -117,7 +182,7 @@ int main(int argc, char** argv) {
         "export under sdmc:/3ds/Checkpoint/extdata/. Launch Fantasy Life once to "
         "create ExtData, or export it with Checkpoint.";
 
-    char statusToast[96] = "M2 Ready: 6-File Backup & Restore";
+    char statusToast[96] = "M3 Ready: Dosh, EXP & Life Stars";
 
     auto refreshBackups = [&]() {
         SaveRegion reg = summary.valid ? summary.detectedRegion : REGION_UNKNOWN;
@@ -134,6 +199,9 @@ int main(int argc, char** argv) {
             state = STATE_REFUSED;
             return;
         }
+        // Reset session backup tracking when switching save sources
+        sessionBackedUp = false;
+        sessionBackupDir.clear();
         refreshBackups();
         cursorIndex = 0;
         scrollOffset = 0;
@@ -171,10 +239,28 @@ int main(int argc, char** argv) {
                           Theme::colCard(), Theme::colCardBorder(), Theme::colTextDark()};
             btnCount = 3;
         } else if (state == STATE_SLOT_SUMMARY) {
-            buttons[0] = {10.0f,  186.0f, 145.0f, 40.0f, KEY_X, "6-File CRCs",
+            buttons[0] = {10.0f,  186.0f, 94.0f, 40.0f, KEY_A, "Edit",
+                          Theme::colOkGreen(), Theme::colGold(), Theme::colTextLight()};
+            buttons[1] = {112.0f, 186.0f, 94.0f, 40.0f, KEY_X, "6 Files",
                           Theme::colCard(), Theme::colCardBorder(), Theme::colTextDark()};
-            buttons[1] = {165.0f, 186.0f, 145.0f, 40.0f, KEY_B, "Back to Slots",
+            buttons[2] = {214.0f, 186.0f, 96.0f, 40.0f, KEY_B, "Back",
                           Theme::colHeader(), Theme::colGold(), Theme::colTextLight()};
+            btnCount = 3;
+        } else if (state == STATE_EDIT_VALUE) {
+            buttons[0] = {10.0f,  186.0f, 68.0f, 40.0f, KEY_DLEFT,  "- Step",
+                          Theme::colCard(), Theme::colCardBorder(), Theme::colTextDark()};
+            buttons[1] = {84.0f,  186.0f, 68.0f, 40.0f, KEY_DRIGHT, "+ Step",
+                          Theme::colCard(), Theme::colCardBorder(), Theme::colTextDark()};
+            buttons[2] = {158.0f, 186.0f, 80.0f, 40.0f, KEY_A,      "Review",
+                          Theme::colOkGreen(), Theme::colGold(), Theme::colTextLight()};
+            buttons[3] = {244.0f, 186.0f, 66.0f, 40.0f, KEY_B,      "Cancel",
+                          Theme::colCrimson(), Theme::colGold(), Theme::colTextLight()};
+            btnCount = 4;
+        } else if (state == STATE_CONFIRM_EDIT) {
+            buttons[0] = {10.0f,  186.0f, 145.0f, 40.0f, KEY_A, "Save Changes",
+                          Theme::colOkGreen(), Theme::colGold(), Theme::colTextLight()};
+            buttons[1] = {165.0f, 186.0f, 145.0f, 40.0f, KEY_B, "Cancel",
+                          Theme::colCard(), Theme::colCardBorder(), Theme::colTextDark()};
             btnCount = 2;
         } else if (state == STATE_FILE_DETAILS) {
             buttons[0] = {10.0f,  186.0f, 300.0f, 40.0f, KEY_B, "Back",
@@ -223,7 +309,6 @@ int main(int argc, char** argv) {
                 openSelectedSource();
             }
         } else if (state == STATE_SLOT_PICKER) {
-            // 3 slots + Backup Now + Restore Backup + 6-File CRCs = 6 menu rows
             adjustListNav(kDown, 6, cursorIndex, scrollOffset);
             if (kDown & KEY_Y) {
                 state = STATE_CONFIRM_BACKUP;
@@ -259,9 +344,29 @@ int main(int argc, char** argv) {
                 state = STATE_SOURCE_PICKER;
             }
         } else if (state == STATE_SLOT_SUMMARY) {
-            std::vector<UIRow> rows = buildSlotSummaryRows(summary.slots[selectedSlotIdx]);
-            adjustListNav(kDown, (int)rows.size(), cursorIndex, scrollOffset);
-            if (kDown & KEY_X) {
+            std::vector<SlotRowEntry> entries = buildSlotSummaryEntries(
+                summary.slots[selectedSlotIdx], summary.editableRegion);
+            adjustListNav(kDown, (int)entries.size(), cursorIndex, scrollOffset);
+            if (kDown & KEY_A) {
+                if (cursorIndex >= 0 && cursorIndex < (int)entries.size()) {
+                    const SlotRowEntry& ent = entries[cursorIndex];
+                    if (ent.editType != EDIT_NONE) {
+                        savedSummaryCursor = cursorIndex;
+                        savedSummaryScroll = scrollOffset;
+                        editType = ent.editType;
+                        editLifeId = ent.lifeId;
+                        editOriginalVal = ent.currentVal;
+                        editDraftVal = ent.currentVal;
+                        editMaxVal = ent.maxVal;
+                        editStepIdx = 2; // 10,000 for Dosh/EXP or 1,000 for Stars
+                        state = STATE_EDIT_VALUE;
+                    } else if (!summary.editableRegion) {
+                        snprintf(statusToast, sizeof(statusToast), "Editing locked: unverified region.");
+                    } else {
+                        snprintf(statusToast, sizeof(statusToast), "This field is read-only in v1.");
+                    }
+                }
+            } else if (kDown & KEY_X) {
                 cursorIndex = 0;
                 scrollOffset = 0;
                 state = STATE_FILE_DETAILS;
@@ -269,6 +374,90 @@ int main(int argc, char** argv) {
                 cursorIndex = selectedSlotIdx;
                 scrollOffset = 0;
                 state = STATE_SLOT_PICKER;
+            }
+        } else if (state == STATE_EDIT_VALUE) {
+            const u32* stepTable = (editType == EDIT_LIFE_STARS) ? kStepsStars : kStepsLarge;
+            u32 step = stepTable[editStepIdx];
+
+            if (kDown & KEY_L) {
+                if (editStepIdx > 0) editStepIdx--;
+            } else if (kDown & KEY_R) {
+                if (editStepIdx < 4) editStepIdx++;
+            } else if (kDown & (KEY_DRIGHT | KEY_DUP)) {
+                if (editDraftVal >= editMaxVal || editMaxVal - editDraftVal <= step) {
+                    editDraftVal = editMaxVal;
+                } else {
+                    editDraftVal += step;
+                }
+            } else if (kDown & (KEY_DLEFT | KEY_DDOWN)) {
+                if (editDraftVal <= step) {
+                    editDraftVal = 0;
+                } else {
+                    editDraftVal -= step;
+                }
+            } else if (kDown & KEY_X) {
+                editDraftVal = editMaxVal;
+            } else if (kDown & KEY_Y) {
+                editDraftVal = editOriginalVal;
+            } else if (kDown & KEY_A) {
+                if (editDraftVal == editOriginalVal) {
+                    snprintf(statusToast, sizeof(statusToast), "Value unchanged (nothing to save).");
+                } else {
+                    state = STATE_CONFIRM_EDIT;
+                }
+            } else if (kDown & KEY_B) {
+                snprintf(statusToast, sizeof(statusToast), "Edit cancelled (0 bytes written).");
+                cursorIndex = savedSummaryCursor;
+                scrollOffset = savedSummaryScroll;
+                state = STATE_SLOT_SUMMARY;
+            }
+        } else if (state == STATE_CONFIRM_EDIT) {
+            if (kDown & KEY_A) {
+                const SaveSourceInfo& src = sources[selectedSourceIdx];
+                if (!summary.editableRegion) {
+                    snprintf(statusToast, sizeof(statusToast), "Refused: region not verified for edits.");
+                } else {
+                    // 1. Automatic first-write 6-file backup per session
+                    FlBackupRecord autoRec;
+                    std::string err;
+                    if (!ensureSessionBackup(flPaths, src, activeRaw,
+                                             sessionBackedUp, sessionBackupDir, autoRec, err)) {
+                        snprintf(statusToast, sizeof(statusToast), "Auto-backup failed: %.56s", err.c_str());
+                    } else {
+                        // 2. Mutate a clean copy (CRC + mirror updated atomically)
+                        RawExtDataSet pending = activeRaw;
+                        bool okMut = false;
+                        if (editType == EDIT_DOSH) {
+                            okMut = flSetSlotDosh(pending, selectedSlotIdx, editDraftVal);
+                        } else if (editType == EDIT_EXP) {
+                            okMut = flSetSlotExp(pending, selectedSlotIdx, editDraftVal);
+                        } else if (editType == EDIT_LIFE_STARS) {
+                            okMut = flSetSlotLifeStars(pending, selectedSlotIdx, editLifeId, editDraftVal);
+                        }
+
+                        if (!okMut) {
+                            snprintf(statusToast, sizeof(statusToast), "Edit guard refused change.");
+                        } else {
+                            // 3. Write all 6 files with read-back SHA-256 verification
+                            char expectedSha[FL_FILE_COUNT][65];
+                            computeExtDataSha256(pending, expectedSha);
+                            if (writeRawExtDataSet(src, pending, expectedSha, err)) {
+                                loadRawExtDataSet(src, activeRaw);
+                                flParseExtDataSet(activeRaw, src, summary);
+                                refreshBackups();
+                                snprintf(statusToast, sizeof(statusToast), "Saved & verified (6/6 CRC + SHA OK)!");
+                            } else {
+                                snprintf(statusToast, sizeof(statusToast), "Write failed: %.64s", err.c_str());
+                            }
+                        }
+                    }
+                }
+                cursorIndex = savedSummaryCursor;
+                scrollOffset = savedSummaryScroll;
+                state = STATE_SLOT_SUMMARY;
+            } else if (kDown & KEY_B) {
+                snprintf(statusToast, sizeof(statusToast), "Save cancelled (0 bytes written).");
+                state = STATE_EDIT_VALUE;
             }
         } else if (state == STATE_FILE_DETAILS) {
             adjustListNav(kDown, FL_FILE_COUNT, cursorIndex, scrollOffset);
@@ -285,7 +474,7 @@ int main(int argc, char** argv) {
                 selectedBackupIdx = cursorIndex;
                 state = STATE_CONFIRM_RESTORE;
             } else if (kDown & KEY_B) {
-                cursorIndex = 4; // highlight Restore Backup row
+                cursorIndex = 4;
                 scrollOffset = 0;
                 state = STATE_SLOT_PICKER;
             }
@@ -316,7 +505,6 @@ int main(int argc, char** argv) {
                     FlOpResult res = restoreFullExtDataBackup(flPaths, src, activeRaw, backups[selectedBackupIdx]);
                     snprintf(statusToast, sizeof(statusToast), "%.95s", res.message);
                     if (res.ok) {
-                        // Reload active save from target so UI immediately matches restored data
                         loadRawExtDataSet(src, activeRaw);
                         flParseExtDataSet(activeRaw, src, summary);
                     }
@@ -345,7 +533,7 @@ int main(int argc, char** argv) {
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
 
         char statusBanner[64] = "Fantasy Life 3DS Save Editor";
-        char bottomHint[220] = "";
+        char bottomHint[240] = "";
 
         if (state == STATE_SOURCE_PICKER) {
             std::vector<UIRow> rows;
@@ -359,7 +547,7 @@ int main(int argc, char** argv) {
                 r.valueColor = Theme::colHeader();
                 rows.push_back(r);
             }
-            drawTopListFrame(ui, "Fantasy Life Save Editor", "3DS", "M2", "SAFE",
+            drawTopListFrame(ui, "Fantasy Life Save Editor", "3DS", "M3", "SAFE",
                              rows, cursorIndex, scrollOffset);
             snprintf(statusBanner, sizeof(statusBanner), "Select Save Source (%u found)", (unsigned)sources.size());
             snprintf(bottomHint, sizeof(bottomHint),
@@ -374,10 +562,12 @@ int main(int argc, char** argv) {
                 const FantasyLifeSlotSummary& sl = summary.slots[s];
                 r.icon = ICON_SLOT;
                 if (sl.occupied) {
+                    char doshStr[24];
+                    formatWithCommas(sl.dosh, doshStr, sizeof(doshStr));
                     snprintf(r.label, sizeof(r.label), "Slot %d: %s (%s)",
                              s + 1, sl.name, flGetLifeName(sl.currentLifeId));
-                    snprintf(r.value, sizeof(r.value), "Lv.%u | %u D",
-                             (unsigned)sl.level, (unsigned)sl.dosh);
+                    snprintf(r.value, sizeof(r.value), "Lv.%u | %s D",
+                             (unsigned)sl.level, doshStr);
                     r.valueColor = Theme::colOkGreen();
                 } else {
                     snprintf(r.label, sizeof(r.label), "Slot %d: (Empty)", s + 1);
@@ -412,27 +602,121 @@ int main(int argc, char** argv) {
 
             drawTopListFrame(ui, "Fantasy Life Save Hub",
                              flGetRegionCode(summary.detectedRegion),
-                             flGetSourceTag(src.type), "M2 SAFE",
+                             flGetSourceTag(src.type),
+                             summary.editableRegion ? "M3 EDIT" : "READ-ONLY",
                              rows, cursorIndex, scrollOffset);
             snprintf(statusBanner, sizeof(statusBanner), "Save Slots & Backups");
             snprintf(bottomHint, sizeof(bottomHint),
-                     "[A] Open Selected Item\n"
+                     "[A] Open Slot or Backup Tool\n"
                      "[Y] Quick 6-File Backup to SD\n"
                      "[B] Switch Source   [START] Exit");
         } else if (state == STATE_SLOT_SUMMARY) {
             const SaveSourceInfo& src = sources[selectedSourceIdx];
-            std::vector<UIRow> rows = buildSlotSummaryRows(summary.slots[selectedSlotIdx]);
+            std::vector<SlotRowEntry> entries = buildSlotSummaryEntries(
+                summary.slots[selectedSlotIdx], summary.editableRegion);
+            std::vector<UIRow> rows;
+            rows.reserve(entries.size());
+            for (size_t i = 0; i < entries.size(); i++) {
+                rows.push_back(entries[i].ui);
+            }
             char title[48];
             snprintf(title, sizeof(title), "Slot %d: %s", selectedSlotIdx + 1, summary.slots[selectedSlotIdx].name);
             drawTopListFrame(ui, title,
                              flGetRegionCode(summary.detectedRegion),
-                             flGetSourceTag(src.type), "READ-ONLY",
+                             flGetSourceTag(src.type),
+                             summary.editableRegion ? "EDITABLE" : "READ-ONLY",
                              rows, cursorIndex, scrollOffset);
-            snprintf(statusBanner, sizeof(statusBanner), "Slot Summary (M3 Edits Next)");
+            snprintf(statusBanner, sizeof(statusBanner), "Character Editor (Slot %d)", selectedSlotIdx + 1);
             snprintf(bottomHint, sizeof(bottomHint),
-                     "[Up/Down] Scroll Stats & Lives\n"
+                     "[A] Edit Dosh, EXP, or Started Life Stars\n"
                      "[X] View 6-File ExtData CRCs\n"
                      "[B] Back to Hub   [START] Exit");
+        } else if (state == STATE_EDIT_VALUE) {
+            const SaveSourceInfo& src = sources[selectedSourceIdx];
+            const FantasyLifeSlotSummary& sl = summary.slots[selectedSlotIdx];
+            const u32* stepTable = (editType == EDIT_LIFE_STARS) ? kStepsStars : kStepsLarge;
+
+            char fieldTitle[64];
+            char capSub[64];
+            char curStr[32];
+            char newStr[32];
+            char stepStr[64];
+            char stepNum[24];
+            char maxNum[24];
+            const char* noteText = "";
+            UIIconId icon = ICON_DOSH;
+
+            formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
+            formatWithCommas(editDraftVal, newStr, sizeof(newStr));
+            formatWithCommas(stepTable[editStepIdx], stepNum, sizeof(stepNum));
+            formatWithCommas(editMaxVal, maxNum, sizeof(maxNum));
+
+            if (editType == EDIT_DOSH) {
+                icon = ICON_DOSH;
+                snprintf(fieldTitle, sizeof(fieldTitle), "Edit Dosh - %s", sl.name);
+                noteText = "Auto-backup + CRC-32 + mirror update on save.";
+            } else if (editType == EDIT_EXP) {
+                icon = ICON_EXP;
+                snprintf(fieldTitle, sizeof(fieldTitle), "Edit Experience - %s", sl.name);
+                noteText = "Gain 1 EXP in-game to trigger level-ups cleanly.";
+            } else {
+                icon = ICON_STARS;
+                snprintf(fieldTitle, sizeof(fieldTitle), "Edit %s Stars - %s",
+                         flGetLifeName(editLifeId), sl.name);
+                noteText = "Started Life only. Visit Life Master to rank up.";
+            }
+
+            snprintf(capSub, sizeof(capSub), "Slot %d  |  Verified Safe Cap: %s",
+                     selectedSlotIdx + 1, maxNum);
+            snprintf(stepStr, sizeof(stepStr), "Step: +/- %s   ([L/R] Change Step)", stepNum);
+
+            drawTopValueEditorFrame(ui, "Edit Character Value",
+                                    flGetRegionCode(summary.detectedRegion),
+                                    flGetSourceTag(src.type),
+                                    icon, fieldTitle, capSub, curStr, newStr, stepStr, noteText);
+            snprintf(statusBanner, sizeof(statusBanner), "Adjust Value");
+            snprintf(bottomHint, sizeof(bottomHint),
+                     "[Left/Right] -/+ Step   [L/R] Change Step\n"
+                     "[X] Set Safe Max   [Y] Reset to Current\n"
+                     "[A] Review & Save   [B] Cancel");
+        } else if (state == STATE_CONFIRM_EDIT) {
+            const SaveSourceInfo& src = sources[selectedSourceIdx];
+            const FantasyLifeSlotSummary& sl = summary.slots[selectedSlotIdx];
+            char fieldLabel[48];
+            if (editType == EDIT_DOSH) {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Dosh");
+            } else if (editType == EDIT_EXP) {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Experience (EXP)");
+            } else {
+                snprintf(fieldLabel, sizeof(fieldLabel), "%s Stars", flGetLifeName(editLifeId));
+            }
+            char curStr[32], newStr[32];
+            formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
+            formatWithCommas(editDraftVal, newStr, sizeof(newStr));
+
+            char sub[96];
+            snprintf(sub, sizeof(sub), "Slot %d: %s  (%s)", selectedSlotIdx + 1, sl.name, src.label);
+
+            char body[300];
+            snprintf(body, sizeof(body),
+                     "%s:\n  %s  ->  %s\n\n"
+                     "%s\n"
+                     "Both fl_ext%d.fsd & _fl_ext%d.fsd CRCs will be updated and SHA-256 verified.",
+                     fieldLabel, curStr, newStr,
+                     sessionBackedUp
+                         ? "Session 6-file backup is already saved on SD."
+                         : "An automatic 6-file backup will be saved to SD first.",
+                     selectedSlotIdx, selectedSlotIdx);
+
+            drawTopDetailCardFrame(ui, "Confirm Save Edit",
+                                   flGetRegionCode(summary.detectedRegion),
+                                   flGetSourceTag(src.type), "CONFIRM",
+                                   "Apply Change to Save?",
+                                   sub, body, false);
+            snprintf(statusBanner, sizeof(statusBanner), "Confirm Write");
+            snprintf(bottomHint, sizeof(bottomHint),
+                     "[A] Auto-Backup & Write Verified Save\n"
+                     "[B] Cancel (writes 0 bytes)");
         } else if (state == STATE_FILE_DETAILS) {
             const SaveSourceInfo& src = sources[selectedSourceIdx];
             std::vector<UIRow> rows;

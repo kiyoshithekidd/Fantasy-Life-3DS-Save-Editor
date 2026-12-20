@@ -114,7 +114,8 @@ u32 flComputeFsdCrc32(const u8* data, size_t size, u32 payloadLen = FL_FSD_PAYLO
 bool flVerifyFsdBuffer(const std::vector<u8>& buf, u32& outStoredCrc, u32& outCalcCrc, std::string& outErr);
 bool flParseExtDataSet(const RawExtDataSet& raw, const SaveSourceInfo& src, FantasyLifeSaveSummary& outSummary);
 
-// M2/M3 write helpers (tested on host in M1; UI remains strictly read-only until M2+M3)
+// M2/M3 write helpers
 bool flUpdateSlotCrcAndMirror(RawExtDataSet& raw, int slotIndex);
 bool flSetSlotDosh(RawExtDataSet& raw, int slotIndex, u32 newDosh);
+bool flSetSlotExp(RawExtDataSet& raw, int slotIndex, u32 newExp);
 bool flSetSlotLifeStars(RawExtDataSet& raw, int slotIndex, u32 lifeId, u32 newStars);

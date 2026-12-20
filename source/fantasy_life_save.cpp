@@ -289,6 +289,16 @@ bool flSetSlotDosh(RawExtDataSet& raw, int slotIndex, u32 newDosh) {
     return flUpdateSlotCrcAndMirror(raw, slotIndex);
 }
 
+bool flSetSlotExp(RawExtDataSet& raw, int slotIndex, u32 newExp) {
+    if (slotIndex < 0 || slotIndex >= FL_SLOT_COUNT) return false;
+    if (raw.files[slotIndex].size() != FL_FSD_FILE_SIZE) return false;
+    if (readU32LE(raw.files[slotIndex].data() + OFF_SLOT_MAGIC) != FL_SLOT_MAGIC) return false;
+    if (newExp > FL_MAX_EXP) newExp = FL_MAX_EXP;
+
+    writeU32LE(raw.files[slotIndex].data() + OFF_EXP, newExp);
+    return flUpdateSlotCrcAndMirror(raw, slotIndex);
+}
+
 bool flSetSlotLifeStars(RawExtDataSet& raw, int slotIndex, u32 lifeId, u32 newStars) {
     if (slotIndex < 0 || slotIndex >= FL_SLOT_COUNT) return false;
     if (lifeId >= (u32)FL_LIFE_ENTRY_COUNT) return false;

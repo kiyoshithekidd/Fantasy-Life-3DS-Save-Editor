@@ -88,6 +88,17 @@ static void testSyntheticRoundTripAndGuards() {
     assert(edSum.slots[0].dosh == FL_MAX_DOSH);
     assert(edSum.slots[0].crcOk && edSum.slots[0].mirrorMatches);
 
+    // EXP cap & mirror update
+    assert(flSetSlotExp(ed, 0, 999999999u));
+    assert(flParseExtDataSet(ed, src, edSum));
+    assert(edSum.slots[0].exp == FL_MAX_EXP);
+    assert(edSum.slots[0].crcOk && edSum.slots[0].mirrorMatches);
+
+    // Empty slot guard (slot 1 is empty -> must refuse all edits)
+    assert(!flSetSlotDosh(ed, 1, 500u));
+    assert(!flSetSlotExp(ed, 1, 500u));
+    assert(!flSetSlotLifeStars(ed, 1, 17u, 500u));
+
     // Unstarted Life guard (Paladin id=9 is rank 0 -> must refuse)
     assert(!flSetSlotLifeStars(ed, 0, 9u, 5000u));
 

@@ -300,6 +300,64 @@ void drawTopDetailCardFrame(UIShellContext& ctx,
     }
 }
 
+void drawTopValueEditorFrame(UIShellContext& ctx,
+                             const char* headerTitle,
+                             const char* regionBadge,
+                             const char* sourceBadge,
+                             UIIconId fieldIcon,
+                             const char* fieldTitle,
+                             const char* capSubtitle,
+                             const char* currentValStr,
+                             const char* newValStr,
+                             const char* stepStr,
+                             const char* noteText) {
+    C2D_TargetClear(ctx.topTarget, Theme::colBgTop());
+    C2D_SceneBegin(ctx.topTarget);
+    C2D_TextBufClear(ctx.topBuf);
+
+    drawTopBackdropAndHeader(ctx, headerTitle, regionBadge, sourceBadge, "EDIT");
+    drawStorybookCard(14.0f, 44.0f, 372.0f, 182.0f, 0.25f, Theme::colCard(), Theme::colCardBorder());
+
+    float titleX = 28.0f;
+    int spIdx = iconIdToSpriteIdx(fieldIcon);
+    if (ctx.spriteSheet && spIdx >= 0) {
+        drawSpriteAt(ctx, spIdx, 26.0f, 55.0f, 0.42f);
+        titleX = 48.0f;
+    }
+
+    drawTextShadowed(ctx.topBuf, fieldTitle ? fieldTitle : "", titleX, 54.0f, 0.54f, 0.54f,
+                     Theme::colTextDark(), Theme::colShadowLt());
+    if (capSubtitle && capSubtitle[0]) {
+        drawTextShadowed(ctx.topBuf, capSubtitle, 28.0f, 76.0f, 0.41f, 0.41f,
+                         Theme::colTextMuted(), Theme::colShadowLt());
+    }
+
+    // Current value box (left)
+    drawPanel(26.0f, 96.0f, 166.0f, 52.0f, 0.32f, Theme::colCard(), Theme::colCardBorder());
+    drawTextShadowed(ctx.topBuf, "Current Value", 36.0f, 102.0f, 0.40f, 0.40f,
+                     Theme::colTextMuted(), Theme::colShadowLt());
+    drawTextShadowed(ctx.topBuf, currentValStr ? currentValStr : "0", 36.0f, 121.0f, 0.56f, 0.56f,
+                     Theme::colTextDark(), Theme::colShadowLt());
+
+    // New value box (right, sunlit butter-gold highlight)
+    drawPanel(208.0f, 96.0f, 166.0f, 52.0f, 0.32f, Theme::colRowSel(), Theme::colGold());
+    drawTextShadowed(ctx.topBuf, "New Value", 218.0f, 102.0f, 0.40f, 0.40f,
+                     Theme::colHeader(), Theme::colShadowLt());
+    drawTextShadowed(ctx.topBuf, newValStr ? newValStr : "0", 218.0f, 121.0f, 0.56f, 0.56f,
+                     Theme::colOkGreen(), Theme::colShadowLt());
+
+    // Step size badge bar
+    drawPanel(26.0f, 156.0f, 348.0f, 24.0f, 0.32f, Theme::colHeader(), Theme::colGold());
+    drawTextShadowed(ctx.topBuf, stepStr ? stepStr : "Step: +/- 1000", 36.0f, 161.0f, 0.43f, 0.43f,
+                     Theme::colTextLight(), Theme::colShadowDk());
+
+    // Helpful safety note at bottom of card
+    if (noteText && noteText[0]) {
+        drawTextShadowed(ctx.topBuf, noteText, 28.0f, 190.0f, 0.40f, 0.40f,
+                         Theme::colTextMuted(), Theme::colShadowLt());
+    }
+}
+
 void drawTopRefusalFrame(UIShellContext& ctx,
                          const char* headerTitle,
                          const char* sourceText,
