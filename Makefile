@@ -32,7 +32,7 @@ $(error "Please set DEVKITPRO in your environment. export DEVKITPRO=<path to>dev
 endif
 
 APP_TITLE	:=	Fantasy Life Save Editor
-APP_DESCRIPTION	:=	On-device 3DS save editor (M3 Core Edits)
+APP_DESCRIPTION	:=	On-device 3DS save editor (v1.0.0)
 APP_AUTHOR	:=	KiyoshiTheKidd
 ICON		:=	icon.png
 

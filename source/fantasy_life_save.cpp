@@ -42,6 +42,11 @@ static inline u32 readU32LE(const u8* p) {
     return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
 }
 
+static inline void writeU16LE(u8* p, u16 v) {
+    p[0] = (u8)(v & 0xFFu);
+    p[1] = (u8)((v >> 8) & 0xFFu);
+}
+
 static inline void writeU32LE(u8* p, u32 v) {
     p[0] = (u8)(v & 0xFFu);
     p[1] = (u8)((v >> 8) & 0xFFu);
@@ -232,9 +237,9 @@ bool flParseExtDataSet(const RawExtDataSet& raw, const SaveSourceInfo& src, Fant
         slot.saveCount       = readU32LE(d + OFF_SAVE_COUNT);
         slot.bagCapacity     = readU32LE(d + OFF_BAG_CAPACITY);
         slot.gender          = d[OFF_GENDER];
-        readUtf16LeAscii(d, OFF_CHAR_NAME, 10, slot.name, sizeof(slot.name));
-        readUtf16LeAscii(d, OFF_PET1_NAME, 10, slot.pet1Name, sizeof(slot.pet1Name));
-        readUtf16LeAscii(d, OFF_PET2_NAME, 10, slot.pet2Name, sizeof(slot.pet2Name));
+        readUtf16LeAscii(d, OFF_CHAR_NAME, FL_MAX_CHAR_NAME_LEN + 1, slot.name, sizeof(slot.name));
+        readUtf16LeAscii(d, OFF_PET1_NAME, FL_MAX_PET_NAME_LEN + 1, slot.pet1Name, sizeof(slot.pet1Name));
+        readUtf16LeAscii(d, OFF_PET2_NAME, FL_MAX_PET_NAME_LEN + 1, slot.pet2Name, sizeof(slot.pet2Name));
         slot.level           = readU32LE(d + OFF_LEVEL);
         slot.pointsRemaining = readU32LE(d + OFF_POINTS_REM);
         slot.exp             = readU32LE(d + OFF_EXP);
@@ -314,5 +319,65 @@ bool flSetSlotLifeStars(RawExtDataSet& raw, int slotIndex, u32 lifeId, u32 newSt
     if (newStars > FL_MAX_LIFE_STARS) newStars = FL_MAX_LIFE_STARS;
     u32 updated = ((u32)rank << 24) | (newStars & 0xFFFFFFu);
     writeU32LE(entryPtr, updated);
+    return flUpdateSlotCrcAndMirror(raw, slotIndex);
+}
+
+static bool writeUtf16LeAsciiFixed(u8* dst, int maxChars, const char* src) {
+    if (!dst || !src || maxChars <= 0) return false;
+    // Validate non-empty printable ASCII
+    int len = 0;
+    bool hasNonSpace = false;
+    while (src[len] && len < maxChars) {
+        unsigned char c = (unsigned char)src[len];
+        if (c < 32 || c >= 127) return false;
+        if (c != ' ') hasNonSpace = true;
+        len++;
+    }
+    if (len == 0 || !hasNonSpace) return false;
+
+    // Zero-fill entire slot including null terminator (maxChars + 1 u16s)
+    memset(dst, 0, (size_t)(maxChars + 1) * 2);
+    for (int i = 0; i < len; i++) {
+        writeU16LE(dst + (size_t)i * 2, (u16)(unsigned char)src[i]);
+    }
+    return true;
+}
+
+bool flSetSlotName(RawExtDataSet& raw, int slotIndex, const char* newName) {
+    if (slotIndex < 0 || slotIndex >= FL_SLOT_COUNT) return false;
+    if (raw.files[slotIndex].size() != FL_FSD_FILE_SIZE) return false;
+    if (readU32LE(raw.files[slotIndex].data() + OFF_SLOT_MAGIC) != FL_SLOT_MAGIC) return false;
+
+    if (!writeUtf16LeAsciiFixed(raw.files[slotIndex].data() + OFF_CHAR_NAME,
+                                FL_MAX_CHAR_NAME_LEN, newName)) {
+        return false;
+    }
+    return flUpdateSlotCrcAndMirror(raw, slotIndex);
+}
+
+bool flSetSlotGender(RawExtDataSet& raw, int slotIndex, u8 newGender) {
+    if (slotIndex < 0 || slotIndex >= FL_SLOT_COUNT) return false;
+    if (newGender != 1u && newGender != 2u) return false;
+    if (raw.files[slotIndex].size() != FL_FSD_FILE_SIZE) return false;
+    if (readU32LE(raw.files[slotIndex].data() + OFF_SLOT_MAGIC) != FL_SLOT_MAGIC) return false;
+
+    raw.files[slotIndex][OFF_GENDER] = newGender;
+    return flUpdateSlotCrcAndMirror(raw, slotIndex);
+}
+
+bool flSetSlotPetName(RawExtDataSet& raw, int slotIndex, int petIndex, const char* newName) {
+    if (slotIndex < 0 || slotIndex >= FL_SLOT_COUNT) return false;
+    if (petIndex != 0 && petIndex != 1) return false;
+    if (raw.files[slotIndex].size() != FL_FSD_FILE_SIZE) return false;
+    if (readU32LE(raw.files[slotIndex].data() + OFF_SLOT_MAGIC) != FL_SLOT_MAGIC) return false;
+
+    size_t off = (petIndex == 0) ? OFF_PET1_NAME : OFF_PET2_NAME;
+    // Strict guard: only rename an already-adopted pet
+    if (readU16LE(raw.files[slotIndex].data() + off) == 0) return false;
+
+    if (!writeUtf16LeAsciiFixed(raw.files[slotIndex].data() + off,
+                                FL_MAX_PET_NAME_LEN, newName)) {
+        return false;
+    }
     return flUpdateSlotCrcAndMirror(raw, slotIndex);
 }

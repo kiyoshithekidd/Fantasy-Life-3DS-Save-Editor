@@ -108,6 +108,22 @@ static void testSyntheticRoundTripAndGuards() {
     assert(edSum.slots[0].startedLives[0].stars == 12345u);
     assert(edSum.slots[0].crcOk && edSum.slots[0].mirrorMatches);
 
+    // M4 Identity edits: Name, Gender, Pet Names + safety guards
+    assert(!flSetSlotName(ed, 0, ""));
+    assert(!flSetSlotName(ed, 0, "   "));
+    assert(flSetSlotName(ed, 0, "Link"));
+    assert(flSetSlotGender(ed, 0, 2u));
+    assert(!flSetSlotGender(ed, 0, 3u)); // invalid gender refused
+    assert(flSetSlotPetName(ed, 0, 0, "Biscuit"));
+    assert(flSetSlotPetName(ed, 0, 1, "Mochi"));
+    assert(flParseExtDataSet(ed, src, edSum));
+    assert(strcmp(edSum.slots[0].name, "Link") == 0);
+    assert(edSum.slots[0].level == 99u); // verify name write didn't touch OFF_LEVEL at 0x1FCBC
+    assert(edSum.slots[0].gender == 2u);
+    assert(strcmp(edSum.slots[0].pet1Name, "Biscuit") == 0);
+    assert(strcmp(edSum.slots[0].pet2Name, "Mochi") == 0);
+    assert(edSum.slots[0].crcOk && edSum.slots[0].mirrorMatches);
+
     printf("[PASS] testSyntheticRoundTripAndGuards\n");
 }
 

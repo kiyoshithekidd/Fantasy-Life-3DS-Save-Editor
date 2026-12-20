@@ -1,6 +1,6 @@
 # Fantasy Life (3DS) ExtData Save Format Specification
 
-> **Status:** M0 in progress — header, checksum, and core player block verified on US + Origin Island DLC dumps; Life Stars, Current Life, Gender, and DLC marker offsets are pending final confirmation against in-game values.
+> **Status:** v1.0.0 Verified on real US + Origin Island DLC 3DS hardware (M0–M3 passed end-to-end; M4 identity edits ready).
 
 ---
 
@@ -75,10 +75,15 @@ Verified against all 12 `.fsd` files (active and empty slots) with 100% match.
 | `0x2FFEE` | 18 | UTF-16LE | `"Murphy"` | empty | Pet 1 Name (stretch) | **Verified** |
 | `0x30000` | 18 | UTF-16LE | `"Charlie"` | empty | Pet 2 Name (stretch) | **Verified** |
 
-### Still to Locate & Verify in M0
-- **Life Stars** (all 12 Lives) + started/unstarted Life rank flags
-- **Current Life** ID
-- **Gender** byte
-- **Origin Island DLC** flag vs. non-DLC base save
-- **Verified in-game maximums** for Dosh, EXP, and Life Stars
-- **EXP <-> Level sync** behavior on load
+### Verified v1.0.0 Caps & Safety Rules
+- **Dosh (`0x1FCCC`):** Safe cap `99,999,999` (`u32 LE`).
+- **Experience (`0x1FCC4`):** Safe cap `9,999,999` (`u32 LE`); gaining 1 EXP in-game triggers level-ups and stat point awards cleanly without touching `Level` (`0x1FCBC`).
+- **Life Stars (`0x1FC58 + id * 4`):** Low 24-bit unsigned integer, safe cap `999,999`; **strictly restricted to started Lives (`rank > 0`)**, preserving the high `u8` rank byte untouched.
+- **Character Name (`0x1FCAC`):** UTF-16LE, max 7 printable ASCII chars + null terminator (`16` bytes total, never touching `OFF_LEVEL` at `0x1FCBC`).
+- **Gender (`0x1FAB7`):** `u8` (`1 = Male`, `2 = Female`).
+- **Pet 1 / Pet 2 Names (`0x2FFEE` / `0x30000`):** UTF-16LE, max 8 printable ASCII chars + null terminator (`18` bytes each); **strictly restricted to already-adopted pets**.
+
+### Post-v1 Research Backlog
+- **EU (`0x00001131`) & JP (`0x000006D2`)** region layout verification
+- **Non-DLC base game** vs Origin Island DLC marker verification
+- **Bliss, base stats, specialized skills, and inventory/items** editors

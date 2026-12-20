@@ -30,7 +30,11 @@ enum EditFieldType {
     EDIT_NONE = 0,
     EDIT_DOSH,
     EDIT_EXP,
-    EDIT_LIFE_STARS
+    EDIT_LIFE_STARS,
+    EDIT_CHAR_NAME,
+    EDIT_GENDER,
+    EDIT_PET1_NAME,
+    EDIT_PET2_NAME
 };
 
 struct SlotRowEntry {
@@ -104,8 +108,27 @@ static std::vector<SlotRowEntry> buildSlotSummaryEntries(const FantasyLifeSlotSu
              EDIT_LIFE_STARS, lp.lifeId, lp.stars, FL_MAX_LIFE_STARS);
     }
 
+    // Editable identity fields (stretch M4: Character Name, Gender, Adopted Pets)
+    push(editable ? "Character Name [Edit]" : "Character Name",
+         slot.name[0] ? slot.name : "(Empty)", ICON_SLOT, Theme::colHeader(),
+         EDIT_CHAR_NAME, 0, 0, (u32)FL_MAX_CHAR_NAME_LEN);
+
+    push(editable ? "Gender [Toggle]" : "Gender",
+         flGetGenderName(slot.gender), ICON_SLOT, Theme::colHeader(),
+         EDIT_GENDER, 0, slot.gender, 2u);
+
+    if (slot.pet1Name[0]) {
+        push(editable ? "Pet 1 Name [Edit]" : "Pet 1 Name",
+             slot.pet1Name, ICON_SLOT, Theme::colHeader(),
+             EDIT_PET1_NAME, 0, 0, (u32)FL_MAX_PET_NAME_LEN);
+    }
+    if (slot.pet2Name[0]) {
+        push(editable ? "Pet 2 Name [Edit]" : "Pet 2 Name",
+             slot.pet2Name, ICON_SLOT, Theme::colHeader(),
+             EDIT_PET2_NAME, 0, 0, (u32)FL_MAX_PET_NAME_LEN);
+    }
+
     // Read-only character details
-    push("Character Name", slot.name[0] ? slot.name : "(Empty)", ICON_SLOT, 0);
     push("Current Life", flGetLifeName(slot.currentLifeId), ICON_LIFE, Theme::colHeader());
 
     snprintf(buf, sizeof(buf), "Lv.%u  (Pts: %u)", (unsigned)slot.level, (unsigned)slot.pointsRemaining);
@@ -120,21 +143,23 @@ static std::vector<SlotRowEntry> buildSlotSummaryEntries(const FantasyLifeSlotSu
     snprintf(buf, sizeof(buf), "%.0f / %.0f  (Bag %u)", slot.maxHp, slot.maxSp, (unsigned)slot.bagCapacity);
     push("HP / SP & Bag", buf, ICON_LIFE, 0);
 
-    push("Gender", flGetGenderName(slot.gender), ICON_SLOT, 0);
-
-    if (slot.pet1Name[0] || slot.pet2Name[0]) {
-        snprintf(buf, sizeof(buf), "%.20s%s%.20s",
-                 slot.pet1Name[0] ? slot.pet1Name : "",
-                 (slot.pet1Name[0] && slot.pet2Name[0]) ? ", " : "",
-                 slot.pet2Name[0] ? slot.pet2Name : "");
-        push("Pets", buf, ICON_SLOT, 0);
-    }
-
     push("CRC-32 & Mirror",
          (slot.crcOk && slot.mirrorMatches) ? "Verified OK" : "Check Details",
          (slot.crcOk && slot.mirrorMatches) ? ICON_OK : ICON_ALERT,
          (slot.crcOk && slot.mirrorMatches) ? Theme::colOkGreen() : Theme::colCrimson());
     return entries;
+}
+
+static bool promptNameWithSwkbd(const char* initialText, const char* hintText,
+                                int maxChars, char* outBuf, size_t outSize) {
+    SwkbdState swkbd;
+    swkbdInit(&swkbd, SWKBD_TYPE_NORMAL, 2, maxChars);
+    swkbdSetInitialText(&swkbd, initialText ? initialText : "");
+    swkbdSetHintText(&swkbd, hintText ? hintText : "Enter name");
+    swkbdSetValidation(&swkbd, SWKBD_NOTEMPTY_NOTBLANK, 0, 0);
+    swkbdSetFeatures(&swkbd, SWKBD_DEFAULT_QWERTY);
+    SwkbdButton btn = swkbdInputText(&swkbd, outBuf, outSize);
+    return (btn == SWKBD_BUTTON_RIGHT && outBuf[0] != '\0');
 }
 
 int main(int argc, char** argv) {
@@ -164,12 +189,14 @@ int main(int argc, char** argv) {
     bool sessionBackedUp = false;
     std::string sessionBackupDir;
 
-    // Active numeric edit state
+    // Active edit state (numeric + identity)
     EditFieldType editType = EDIT_NONE;
     u32 editLifeId = 0;
     u32 editOriginalVal = 0;
     u32 editDraftVal = 0;
     u32 editMaxVal = 0;
+    char editOriginalStr[32] = "";
+    char editDraftStr[32] = "";
     int editStepIdx = 2; // index into step table
     static const u32 kStepsLarge[5] = { 100u, 1000u, 10000u, 100000u, 1000000u };
     static const u32 kStepsStars[5] = { 10u,  100u,  1000u,  10000u,  100000u };
@@ -182,7 +209,7 @@ int main(int argc, char** argv) {
         "export under sdmc:/3ds/Checkpoint/extdata/. Launch Fantasy Life once to "
         "create ExtData, or export it with Checkpoint.";
 
-    char statusToast[96] = "M3 Ready: Dosh, EXP & Life Stars";
+    char statusToast[96] = "v1.0.0 Ready: Safe Save Editing & Backups";
 
     auto refreshBackups = [&]() {
         SaveRegion reg = summary.valid ? summary.detectedRegion : REGION_UNKNOWN;
@@ -350,7 +377,8 @@ int main(int argc, char** argv) {
             if (kDown & KEY_A) {
                 if (cursorIndex >= 0 && cursorIndex < (int)entries.size()) {
                     const SlotRowEntry& ent = entries[cursorIndex];
-                    if (ent.editType != EDIT_NONE) {
+                    const FantasyLifeSlotSummary& sl = summary.slots[selectedSlotIdx];
+                    if (ent.editType == EDIT_DOSH || ent.editType == EDIT_EXP || ent.editType == EDIT_LIFE_STARS) {
                         savedSummaryCursor = cursorIndex;
                         savedSummaryScroll = scrollOffset;
                         editType = ent.editType;
@@ -360,6 +388,36 @@ int main(int argc, char** argv) {
                         editMaxVal = ent.maxVal;
                         editStepIdx = 2; // 10,000 for Dosh/EXP or 1,000 for Stars
                         state = STATE_EDIT_VALUE;
+                    } else if (ent.editType == EDIT_GENDER) {
+                        savedSummaryCursor = cursorIndex;
+                        savedSummaryScroll = scrollOffset;
+                        editType = EDIT_GENDER;
+                        editOriginalVal = sl.gender;
+                        editDraftVal = (sl.gender == 1u) ? 2u : 1u;
+                        state = STATE_CONFIRM_EDIT;
+                    } else if (ent.editType == EDIT_CHAR_NAME ||
+                               ent.editType == EDIT_PET1_NAME ||
+                               ent.editType == EDIT_PET2_NAME) {
+                        savedSummaryCursor = cursorIndex;
+                        savedSummaryScroll = scrollOffset;
+                        editType = ent.editType;
+                        const char* cur = (ent.editType == EDIT_CHAR_NAME) ? sl.name
+                                        : (ent.editType == EDIT_PET1_NAME) ? sl.pet1Name
+                                                                           : sl.pet2Name;
+                        const char* hint = (ent.editType == EDIT_CHAR_NAME) ? "Character Name (max 7)"
+                                         : "Pet Name (max 8)";
+                        snprintf(editOriginalStr, sizeof(editOriginalStr), "%.31s", cur);
+                        char typed[32] = "";
+                        if (promptNameWithSwkbd(cur, hint, (int)ent.maxVal, typed, sizeof(typed))) {
+                            if (strcmp(typed, cur) == 0) {
+                                snprintf(statusToast, sizeof(statusToast), "Name unchanged (nothing to save).");
+                            } else {
+                                snprintf(editDraftStr, sizeof(editDraftStr), "%.31s", typed);
+                                state = STATE_CONFIRM_EDIT;
+                            }
+                        } else {
+                            snprintf(statusToast, sizeof(statusToast), "Rename cancelled (0 bytes written).");
+                        }
                     } else if (!summary.editableRegion) {
                         snprintf(statusToast, sizeof(statusToast), "Editing locked: unverified region.");
                     } else {
@@ -433,6 +491,14 @@ int main(int argc, char** argv) {
                             okMut = flSetSlotExp(pending, selectedSlotIdx, editDraftVal);
                         } else if (editType == EDIT_LIFE_STARS) {
                             okMut = flSetSlotLifeStars(pending, selectedSlotIdx, editLifeId, editDraftVal);
+                        } else if (editType == EDIT_CHAR_NAME) {
+                            okMut = flSetSlotName(pending, selectedSlotIdx, editDraftStr);
+                        } else if (editType == EDIT_GENDER) {
+                            okMut = flSetSlotGender(pending, selectedSlotIdx, (u8)editDraftVal);
+                        } else if (editType == EDIT_PET1_NAME) {
+                            okMut = flSetSlotPetName(pending, selectedSlotIdx, 0, editDraftStr);
+                        } else if (editType == EDIT_PET2_NAME) {
+                            okMut = flSetSlotPetName(pending, selectedSlotIdx, 1, editDraftStr);
                         }
 
                         if (!okMut) {
@@ -457,7 +523,13 @@ int main(int argc, char** argv) {
                 state = STATE_SLOT_SUMMARY;
             } else if (kDown & KEY_B) {
                 snprintf(statusToast, sizeof(statusToast), "Save cancelled (0 bytes written).");
-                state = STATE_EDIT_VALUE;
+                if (editType == EDIT_DOSH || editType == EDIT_EXP || editType == EDIT_LIFE_STARS) {
+                    state = STATE_EDIT_VALUE;
+                } else {
+                    cursorIndex = savedSummaryCursor;
+                    scrollOffset = savedSummaryScroll;
+                    state = STATE_SLOT_SUMMARY;
+                }
             }
         } else if (state == STATE_FILE_DETAILS) {
             adjustListNav(kDown, FL_FILE_COUNT, cursorIndex, scrollOffset);
@@ -547,7 +619,7 @@ int main(int argc, char** argv) {
                 r.valueColor = Theme::colHeader();
                 rows.push_back(r);
             }
-            drawTopListFrame(ui, "Fantasy Life Save Editor", "3DS", "M3", "SAFE",
+            drawTopListFrame(ui, "Fantasy Life Save Editor", "3DS", "v1.0", "SAFE",
                              rows, cursorIndex, scrollOffset);
             snprintf(statusBanner, sizeof(statusBanner), "Select Save Source (%u found)", (unsigned)sources.size());
             snprintf(bottomHint, sizeof(bottomHint),
@@ -603,7 +675,7 @@ int main(int argc, char** argv) {
             drawTopListFrame(ui, "Fantasy Life Save Hub",
                              flGetRegionCode(summary.detectedRegion),
                              flGetSourceTag(src.type),
-                             summary.editableRegion ? "M3 EDIT" : "READ-ONLY",
+                             summary.editableRegion ? "v1.0" : "READ-ONLY",
                              rows, cursorIndex, scrollOffset);
             snprintf(statusBanner, sizeof(statusBanner), "Save Slots & Backups");
             snprintf(bottomHint, sizeof(bottomHint),
@@ -683,16 +755,37 @@ int main(int argc, char** argv) {
             const SaveSourceInfo& src = sources[selectedSourceIdx];
             const FantasyLifeSlotSummary& sl = summary.slots[selectedSlotIdx];
             char fieldLabel[48];
+            char curStr[32], newStr[32];
+
             if (editType == EDIT_DOSH) {
                 snprintf(fieldLabel, sizeof(fieldLabel), "Dosh");
+                formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
+                formatWithCommas(editDraftVal, newStr, sizeof(newStr));
             } else if (editType == EDIT_EXP) {
                 snprintf(fieldLabel, sizeof(fieldLabel), "Experience (EXP)");
-            } else {
+                formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
+                formatWithCommas(editDraftVal, newStr, sizeof(newStr));
+            } else if (editType == EDIT_LIFE_STARS) {
                 snprintf(fieldLabel, sizeof(fieldLabel), "%s Stars", flGetLifeName(editLifeId));
+                formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
+                formatWithCommas(editDraftVal, newStr, sizeof(newStr));
+            } else if (editType == EDIT_CHAR_NAME) {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Character Name");
+                snprintf(curStr, sizeof(curStr), "%.31s", editOriginalStr);
+                snprintf(newStr, sizeof(newStr), "%.31s", editDraftStr);
+            } else if (editType == EDIT_GENDER) {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Gender");
+                snprintf(curStr, sizeof(curStr), "%s", flGetGenderName((u8)editOriginalVal));
+                snprintf(newStr, sizeof(newStr), "%s", flGetGenderName((u8)editDraftVal));
+            } else if (editType == EDIT_PET1_NAME) {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Pet 1 Name");
+                snprintf(curStr, sizeof(curStr), "%.31s", editOriginalStr);
+                snprintf(newStr, sizeof(newStr), "%.31s", editDraftStr);
+            } else {
+                snprintf(fieldLabel, sizeof(fieldLabel), "Pet 2 Name");
+                snprintf(curStr, sizeof(curStr), "%.31s", editOriginalStr);
+                snprintf(newStr, sizeof(newStr), "%.31s", editDraftStr);
             }
-            char curStr[32], newStr[32];
-            formatWithCommas(editOriginalVal, curStr, sizeof(curStr));
-            formatWithCommas(editDraftVal, newStr, sizeof(newStr));
 
             char sub[96];
             snprintf(sub, sizeof(sub), "Slot %d: %s  (%s)", selectedSlotIdx + 1, sl.name, src.label);

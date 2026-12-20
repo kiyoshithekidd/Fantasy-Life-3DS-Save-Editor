@@ -114,8 +114,14 @@ u32 flComputeFsdCrc32(const u8* data, size_t size, u32 payloadLen = FL_FSD_PAYLO
 bool flVerifyFsdBuffer(const std::vector<u8>& buf, u32& outStoredCrc, u32& outCalcCrc, std::string& outErr);
 bool flParseExtDataSet(const RawExtDataSet& raw, const SaveSourceInfo& src, FantasyLifeSaveSummary& outSummary);
 
-// M2/M3 write helpers
+static const int FL_MAX_CHAR_NAME_LEN = 7; // 0x1FCAC..0x1FCBB (16 bytes = 7 UTF-16LE chars + null)
+static const int FL_MAX_PET_NAME_LEN  = 8; // 0x2FFEE..0x2FFFF (18 bytes = 8 UTF-16LE chars + null)
+
+// M2/M3/M4 write helpers
 bool flUpdateSlotCrcAndMirror(RawExtDataSet& raw, int slotIndex);
 bool flSetSlotDosh(RawExtDataSet& raw, int slotIndex, u32 newDosh);
 bool flSetSlotExp(RawExtDataSet& raw, int slotIndex, u32 newExp);
 bool flSetSlotLifeStars(RawExtDataSet& raw, int slotIndex, u32 lifeId, u32 newStars);
+bool flSetSlotName(RawExtDataSet& raw, int slotIndex, const char* newName);
+bool flSetSlotGender(RawExtDataSet& raw, int slotIndex, u8 newGender);
+bool flSetSlotPetName(RawExtDataSet& raw, int slotIndex, int petIndex, const char* newName);
